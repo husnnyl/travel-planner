@@ -1,0 +1,2126 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#2563eb" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="여행 동선" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="icon" type="image/svg+xml" href="icons/icon.svg" />
+  <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png" />
+  <link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png" />
+  <title>내 여행 동선 플래너 — 날짜별 핀 &amp; 화살표 경로</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+KR:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      font-family: 'Inter', 'Noto Sans KR', -apple-system, BlinkMacSystemFont, sans-serif;
+      background-color: #f8fafc;
+      color: #0f172a;
+      margin: 0;
+      overflow-x: hidden;
+    }
+    #map {
+      width: 100%;
+      height: 360px;
+      z-index: 1;
+    }
+    @media (min-width: 768px) {
+      #map {
+        height: calc(100vh - 57px);
+        min-height: 540px;
+      }
+    }
+    .map-pick-mode #map,
+    .map-pick-mode .leaflet-grab {
+      cursor: crosshair !important;
+    }
+    .pin-marker {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 32px;
+      height: 32px;
+      border-radius: 9999px;
+      color: #ffffff;
+      font-weight: 700;
+      font-size: 13px;
+      border: 2.5px solid #ffffff;
+      box-shadow: 0 3px 10px rgba(15, 23, 42, 0.32);
+      transition: transform 0.15s ease, box-shadow 0.15s ease;
+    }
+    .pin-marker:hover,
+    .pin-marker.active {
+      transform: scale(1.16);
+      box-shadow: 0 4px 14px rgba(37, 99, 235, 0.45);
+    }
+    .emoji-pin-marker {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 34px;
+      height: 34px;
+      border-radius: 9999px;
+      background-color: #fff7ed;
+      border: 2.5px solid #f97316;
+      font-size: 17px;
+      line-height: 1;
+      box-shadow: 0 3px 10px rgba(234, 88, 12, 0.32);
+      transition: transform 0.15s ease, box-shadow 0.15s ease;
+    }
+    .emoji-pin-marker:hover,
+    .emoji-pin-marker.active {
+      transform: scale(1.18);
+      background-color: #ffedd5;
+      box-shadow: 0 4px 14px rgba(234, 88, 12, 0.5);
+    }
+    .arrow-marker-wrap {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      pointer-events: none;
+    }
+    .dist-map-label {
+      background: rgba(255, 255, 255, 0.94);
+      color: #334155;
+      border: 1px solid #cbd5e1;
+      border-radius: 9999px;
+      padding: 2px 7px;
+      font-size: 11px;
+      font-weight: 600;
+      white-space: nowrap;
+      box-shadow: 0 2px 6px rgba(15, 23, 42, 0.12);
+      pointer-events: none;
+    }
+    .place-card.dragging {
+      opacity: 0.45;
+      border-color: #3b82f6;
+    }
+    .place-card.drag-over {
+      border-top: 2px solid #2563eb;
+    }
+    .hide-scrollbar::-webkit-scrollbar {
+      display: none;
+    }
+    .hide-scrollbar {
+      -ms-overflow-style: none;
+      scrollbar-width: none;
+    }
+    .leaflet-popup-content-wrapper {
+      border-radius: 12px;
+      box-shadow: 0 8px 24px rgba(15, 23, 42, 0.16);
+    }
+    .leaflet-popup-content {
+      margin: 12px 14px;
+      font-family: 'Inter', 'Noto Sans KR', sans-serif;
+    }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-900">
+  <!-- Header -->
+  <header class="sticky top-0 z-30 h-[57px] bg-white border-b border-slate-200 px-3 sm:px-5 flex items-center justify-between gap-2">
+    <div class="flex items-center gap-2 min-w-0">
+      <div class="w-8 h-8 rounded-lg bg-blue-600 text-white flex items-center justify-center shrink-0 shadow-sm">
+        <i data-lucide="map-pin" class="w-4 h-4"></i>
+      </div>
+      <div class="min-w-0">
+        <div class="flex items-center gap-1.5">
+          <h1 id="tripTitleText" class="text-sm sm:text-base font-bold text-slate-900 truncate">🇹🇼 타이중 여행</h1>
+          <button id="editTitleBtn" type="button" class="p-1 text-slate-400 hover:text-blue-600 rounded-md transition" title="여행 제목 수정">
+            <i data-lucide="pencil" class="w-3.5 h-3.5"></i>
+          </button>
+        </div>
+        <p id="tripSubtitleText" class="text-[11px] text-slate-500 truncate">2026.12.24(목) - 12.28(월) · 4박 5일</p>
+      </div>
+    </div>
+
+    <div class="flex items-center gap-1.5 shrink-0">
+      <button id="installAppBtn" type="button" class="hidden items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg shadow-sm transition" title="홈 화면·바탕화면에 앱으로 설치">
+        <i data-lucide="smartphone" class="w-3.5 h-3.5"></i>
+        <span class="hidden sm:inline">앱 설치</span>
+      </button>
+      <select id="tripSelector" class="px-2.5 py-1.5 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 max-w-[100px] sm:max-w-[180px]" title="여행 선택"></select>
+      <button id="newTripBtn" type="button" class="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-blue-700 bg-blue-50 hover:bg-blue-100 rounded-lg transition" title="새 여행 추가">
+        <i data-lucide="plus" class="w-3.5 h-3.5"></i>
+        <span class="hidden sm:inline">새 여행</span>
+      </button>
+      <button id="exportBtn" type="button" class="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-lg transition" title="JSON 파일로 백업">
+        <i data-lucide="download" class="w-3.5 h-3.5"></i>
+        <span class="hidden md:inline">백업</span>
+      </button>
+      <label for="importInput" class="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-lg transition cursor-pointer" title="JSON 파일 불러오기">
+        <i data-lucide="upload" class="w-3.5 h-3.5"></i>
+        <span class="hidden md:inline">불러오기</span>
+      </label>
+      <input id="importInput" type="file" accept=".json,application/json" class="hidden" />
+      <button id="resetBtn" type="button" class="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-slate-500 hover:text-red-600 hover:bg-red-50 rounded-lg transition" title="기본 일정으로 초기화">
+        <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i>
+        <span class="hidden md:inline">초기화</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- Main Workspace -->
+  <main class="flex flex-col md:flex-row-reverse md:h-[calc(100vh-57px)]">
+    <!-- Map Section (Top on mobile, Right on desktop) -->
+    <section class="relative w-full md:flex-1 bg-slate-200">
+      <div id="map"></div>
+
+      <!-- Map Pick Mode Banner -->
+      <div id="pickModeBanner" class="hidden absolute top-3 left-1/2 -translate-x-1/2 z-[500] bg-blue-600 text-white px-4 py-2 rounded-full shadow-lg text-xs sm:text-sm font-medium flex items-center gap-2 whitespace-nowrap">
+        <i data-lucide="crosshair" class="w-4 h-4 shrink-0"></i>
+        <span>지도의 원하는 곳을 클릭해 핀을 찍어주세요</span>
+        <button id="cancelPickBtn" type="button" class="ml-1 px-2 py-0.5 bg-white/20 hover:bg-white/30 rounded-full text-xs">취소</button>
+      </div>
+
+      <!-- Floating Map Controls (Compact Icon-Only) -->
+      <div class="absolute top-3 right-3 z-[450] flex flex-col gap-1.5">
+        <button id="pickOnMapBtn" type="button" title="지도에서 찍기" aria-label="지도에서 찍기" class="w-9 h-9 inline-flex items-center justify-center bg-white hover:bg-blue-50 text-blue-600 border border-slate-200 rounded-xl shadow-md transition">
+          <i data-lucide="map-pin-plus" class="w-4 h-4"></i>
+        </button>
+        <button id="fitBoundsBtn" type="button" title="전체 동선 보기" aria-label="전체 동선 보기" class="w-9 h-9 inline-flex items-center justify-center bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 rounded-xl shadow-md transition">
+          <i data-lucide="maximize-2" class="w-4 h-4"></i>
+        </button>
+        <button id="toggleArrowBtn" type="button" title="화살표 켜짐 (클릭해 전환)" aria-label="화살표 표시 전환" class="w-9 h-9 inline-flex items-center justify-center bg-blue-600 text-white border border-blue-600 rounded-xl shadow-md transition">
+          <i data-lucide="move-right" class="w-4 h-4"></i>
+        </button>
+        <button id="toggleDistBtn" type="button" title="지도 거리 표시" aria-label="지도 거리 표시" class="w-9 h-9 inline-flex items-center justify-center bg-white hover:bg-slate-50 text-slate-600 border border-slate-200 rounded-xl shadow-md transition">
+          <i data-lucide="ruler" class="w-4 h-4"></i>
+        </button>
+        <button id="toggleStyleBtn" type="button" title="지형 지도로 전환" aria-label="지도 스타일 전환" class="w-9 h-9 inline-flex items-center justify-center bg-white hover:bg-slate-50 text-slate-600 border border-slate-200 rounded-xl shadow-md transition">
+          <i data-lucide="layers" class="w-4 h-4"></i>
+        </button>
+      </div>
+
+      <!-- Map Category Legend -->
+      <div class="hidden sm:flex absolute bottom-5 left-3 z-[450] bg-white/95 backdrop-blur border border-slate-200 rounded-xl px-3 py-1.5 shadow-sm items-center gap-3 text-[11px] text-slate-600">
+        <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full bg-violet-600 inline-block"></span>관광명소</span>
+        <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full bg-red-500 inline-block"></span>음식점·카페</span>
+        <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full bg-blue-600 inline-block"></span>쇼핑·숙소</span>
+        <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full bg-sky-600 inline-block"></span>공항·교통</span>
+        <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full bg-emerald-600 inline-block"></span>나만의 장소</span>
+      </div>
+    </section>
+
+    <!-- Itinerary Panel (Bottom on mobile, Left sidebar on desktop) -->
+    <aside class="w-full md:w-[400px] lg:w-[430px] md:h-full bg-white md:border-r border-slate-200 flex flex-col shrink-0">
+      <!-- Day Tabs Bar -->
+      <div class="px-4 pt-3 pb-2.5 border-b border-slate-100 bg-white">
+        <div class="flex items-center gap-2 overflow-x-auto hide-scrollbar pb-1" id="dayTabsContainer"></div>
+      </div>
+
+      <!-- Active Day Summary Header -->
+      <div class="px-4 py-3 bg-slate-50/80 border-b border-slate-100 flex items-center justify-between gap-2">
+        <div class="min-w-0">
+          <div class="flex items-center gap-2">
+            <h2 id="activeDayHeading" class="text-sm font-bold text-slate-900 truncate">Day 1</h2>
+            <span id="dayStopCount" class="text-xs font-semibold text-blue-600 bg-blue-50 px-2 py-0.5 rounded-full">0곳</span>
+          </div>
+          <p id="dayTotalDist" class="text-xs text-slate-500 mt-0.5">총 직선 이동 거리: 0m</p>
+        </div>
+        <div class="flex items-center gap-1.5 shrink-0">
+          <a id="gmapsRouteLink" href="https://www.google.com/maps" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg transition" title="현재 Day 경로를 구글 지도에서 열기">
+            <i data-lucide="navigation" class="w-3.5 h-3.5"></i>
+            <span>구글 길찾기</span>
+          </a>
+          <button id="deleteDayBtn" type="button" class="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition" title="현재 Day 삭제">
+            <i data-lucide="trash-2" class="w-4 h-4"></i>
+          </button>
+        </div>
+      </div>
+
+      <!-- Places Timeline List -->
+      <div id="placesListContainer" class="flex-1 overflow-y-auto px-4 py-3 space-y-1 bg-slate-50/40 min-h-[260px]"></div>
+
+      <!-- Bottom Action Footer -->
+      <div class="p-3 bg-white border-t border-slate-200 flex items-center gap-2">
+        <button id="openAddModalBtn" type="button" class="flex-1 inline-flex items-center justify-center gap-1.5 px-4 py-2.5 bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold rounded-xl shadow-sm transition">
+          <i data-lucide="plus" class="w-4 h-4"></i>
+          <span>장소 추가</span>
+        </button>
+        <button id="quickPickBtn" type="button" class="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm font-semibold rounded-xl transition" title="지도를 클릭해서 바로 핀 추가">
+          <i data-lucide="crosshair" class="w-4 h-4 text-blue-600"></i>
+          <span>지도 찍기</span>
+        </button>
+      </div>
+    </aside>
+  </main>
+
+  <!-- Add / Edit Place Modal -->
+  <div id="placeModal" class="hidden fixed inset-0 z-[1000] bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-2xl w-full max-w-md max-h-[90vh] overflow-y-auto border border-slate-200">
+      <div class="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
+        <h3 id="placeModalTitle" class="text-base font-bold text-slate-900">장소 추가</h3>
+        <button id="closePlaceModalBtn" type="button" class="p-1.5 text-slate-400 hover:text-slate-700 rounded-lg">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+
+      <form id="placeForm" class="p-5 space-y-4">
+        <!-- Place Search (Free Photon API) -->
+        <div id="searchSection" class="space-y-2">
+          <label for="placeSearchInput" class="block text-xs font-semibold text-slate-700">장소 이름·주소 검색 (전 세계 지원)</label>
+          <div class="flex gap-2">
+            <input id="placeSearchInput" type="text" placeholder="예: 펑지아 야시장, 궁원안과, 미야하라 아이스크림" class="flex-1 px-3 py-2 text-sm border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500" />
+            <button id="searchPlaceBtn" type="button" class="px-3.5 py-2 bg-slate-800 hover:bg-slate-900 text-white text-xs font-semibold rounded-xl transition shrink-0">검색</button>
+          </div>
+          <p id="searchStatusText" class="text-[11px] text-slate-500">검색 결과를 클릭하면 위치 좌표가 자동 입력됩니다. (직접 지도를 클릭해서 찍을 수도 있어요)</p>
+          <div id="searchResultsList" class="hidden max-h-40 overflow-y-auto border border-slate-200 rounded-xl divide-y divide-slate-100 bg-slate-50"></div>
+        </div>
+
+        <div class="space-y-1.5">
+          <label for="placeNameInput" class="block text-xs font-semibold text-slate-700">장소 이름 <span class="text-red-500">*</span></label>
+          <input id="placeNameInput" type="text" required placeholder="예: 춘수당 창시점" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500" />
+        </div>
+
+        <div class="space-y-1.5">
+          <label for="placeCategorySelect" class="block text-xs font-semibold text-slate-700">카테고리 (핀 색상)</label>
+          <select id="placeCategorySelect" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl bg-white focus:outline-none focus:ring-2 focus:ring-blue-500">
+            <option value="attraction">🟣 관광명소</option>
+            <option value="food">🔴 음식점 · 카페</option>
+            <option value="shop">🔵 쇼핑 · 숙소</option>
+            <option value="transport">✈️ 공항 · 교통</option>
+            <option value="custom">🟢 나만의 장소</option>
+          </select>
+        </div>
+
+        <div class="space-y-1.5">
+          <label for="placeMemoInput" class="block text-xs font-semibold text-slate-700">메모 (선택)</label>
+          <input id="placeMemoInput" type="text" placeholder="예: 12:00 예약 / 버블티 추천" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500" />
+        </div>
+
+        <div class="grid grid-cols-2 gap-2.5">
+          <div class="space-y-1">
+            <label for="placeLatInput" class="block text-[11px] font-medium text-slate-500">위도 (Latitude) *</label>
+            <input id="placeLatInput" type="number" step="any" required placeholder="24.1477" class="w-full px-3 py-1.5 text-xs border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500" />
+          </div>
+          <div class="space-y-1">
+            <label for="placeLngInput" class="block text-[11px] font-medium text-slate-500">경도 (Longitude) *</label>
+            <input id="placeLngInput" type="number" step="any" required placeholder="120.6736" class="w-full px-3 py-1.5 text-xs border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500" />
+          </div>
+        </div>
+
+        <div class="pt-2 flex items-center justify-end gap-2">
+          <button id="cancelPlaceModalBtn" type="button" class="px-4 py-2 text-xs font-semibold text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-xl transition">취소</button>
+          <button type="submit" class="px-5 py-2 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-xl shadow-sm transition">저장하기</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Trip Title Edit Modal -->
+  <div id="titleModal" class="hidden fixed inset-0 z-[1000] bg-slate-900/50 flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-2xl w-full max-w-sm border border-slate-200 p-5 space-y-4">
+      <h3 class="text-base font-bold text-slate-900">여행 제목 수정</h3>
+      <form id="titleForm" class="space-y-3">
+        <input id="tripTitleInput" type="text" required class="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500" placeholder="예: 🇹🇼 타이중 여행" />
+        <div class="flex justify-end gap-2">
+          <button id="cancelTitleModalBtn" type="button" class="px-3.5 py-2 text-xs font-semibold text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-xl">취소</button>
+          <button type="submit" class="px-4 py-2 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-xl">적용</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Confirmation Modal (Replaces confirm()) -->
+  <div id="confirmModal" class="hidden fixed inset-0 z-[1050] bg-slate-900/50 flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-2xl w-full max-w-sm border border-slate-200 p-5 space-y-4">
+      <h3 id="confirmModalTitle" class="text-base font-bold text-slate-900">확인</h3>
+      <p id="confirmModalMessage" class="text-sm text-slate-600"></p>
+      <div class="flex justify-end gap-2">
+        <button id="confirmCancelBtn" type="button" class="px-3.5 py-2 text-xs font-semibold text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-xl">취소</button>
+        <button id="confirmOkBtn" type="button" class="px-4 py-2 text-xs font-semibold text-white bg-red-600 hover:bg-red-700 rounded-xl">확인</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Install Guide Modal (iOS / Safari: no automatic install prompt) -->
+  <div id="installModal" class="hidden fixed inset-0 z-[1050] bg-slate-900/50 flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-2xl w-full max-w-sm border border-slate-200 p-5 space-y-4">
+      <div class="flex items-center gap-3">
+        <img src="icons/icon-192.png" alt="" class="w-11 h-11 rounded-xl shadow-sm" />
+        <div>
+          <h3 class="text-base font-bold text-slate-900">앱으로 설치하기</h3>
+          <p class="text-xs text-slate-500">아이콘을 눌러 바로 열 수 있어요</p>
+        </div>
+      </div>
+      <ol id="installSteps" class="space-y-2 text-sm text-slate-700 list-decimal pl-5"></ol>
+      <div class="flex justify-end">
+        <button id="installModalCloseBtn" type="button" class="px-4 py-2 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-xl">확인</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast -->
+  <div id="toastEl" class="hidden fixed bottom-5 left-1/2 -translate-x-1/2 z-[1100] bg-slate-900 text-white text-xs font-medium px-4 py-2.5 rounded-full shadow-lg transition-opacity"></div>
+
+  <script>
+    (function () {
+      const STORAGE_KEY = 'travel_route_planner_v5';
+
+      const CATEGORIES = {
+        attraction: { label: '관광명소', color: '#7c3aed', badgeBg: 'bg-violet-50 text-violet-700' },
+        food: { label: '음식점·카페', color: '#ef4444', badgeBg: 'bg-red-50 text-red-700' },
+        shop: { label: '쇼핑·숙소', color: '#2563eb', badgeBg: 'bg-blue-50 text-blue-700' },
+        transport: { label: '공항·교통', color: '#0284c7', badgeBg: 'bg-sky-50 text-sky-700' },
+        custom: { label: '나만의 장소', color: '#059669', badgeBg: 'bg-emerald-50 text-emerald-700' }
+      };
+
+      const TILE_LAYERS = {
+        street: {
+          url: 'https://{s}.google.com/vt/lyrs=m&hl=ko&x={x}&y={y}&z={z}',
+          options: { maxZoom: 20, subdomains: ['mt0', 'mt1', 'mt2', 'mt3'], attribution: 'Map data &copy; Google' }
+        },
+        topo: {
+          url: 'https://{s}.google.com/vt/lyrs=p&hl=ko&x={x}&y={y}&z={z}',
+          options: { maxZoom: 20, subdomains: ['mt0', 'mt1', 'mt2', 'mt3'], attribution: 'Map data &copy; Google' }
+        }
+      };
+
+      function getDefaultState() {
+        return {
+          activeTripId: 'trip-taichung',
+          mapStyle: 'street',
+          showArrows: true,
+          showDistOnMap: false,
+          trips: [
+            {
+              id: 'trip-taichung',
+              title: '🇹🇼 타이중·타이난·장화 여행',
+              subtitle: '2026.12.24(목) - 12.28(월) · 체크인 타이중 라이라이 호텔 (4박 5일)',
+              defaultCenter: [24.147, 120.678],
+              flights: [
+                '가는편 12.24(목) 07:50 인천(ICN) T2 → 10:00 타이중(RMQ) T1 · 진에어 LJ 0185 (3시간 10분 · 15kg)',
+                '오는편 12.28(월) 18:30 타이중(RMQ) T1 → 22:15 인천(ICN) T2 · 진에어 LJ 0188 (2시간 45분 · 15kg)'
+              ],
+              activeDayId: 'tc-day-1',
+              days: [
+                {
+                  id: 'tc-day-1',
+                  label: 'Day 1 (12.24 목)',
+                  places: [
+                    {
+                      id: 'tc-d1-1',
+                      name: '타이중 국제공항 T1 (RMQ)',
+                      category: 'transport',
+                      memo: '10:00 도착 · 진에어 LJ 0185 · 환전·유심·이지카드 준비 후 택시/우버 이동',
+                      lat: 24.2647,
+                      lng: 120.621
+                    },
+                    {
+                      id: 'tc-d1-2',
+                      name: '체크인 타이중 라이라이 호텔',
+                      category: 'shop',
+                      memo: '11:30 무료 짐 보관 · 체크인 16:00 / 체크아웃 11:00',
+                      lat: 24.1502,
+                      lng: 120.6845
+                    },
+                    {
+                      id: 'tc-d1-3',
+                      name: '타이중 제2시장',
+                      category: 'food',
+                      memo: '12:00 뤄보가오·루러우판 로컬 점심 (15:30 마감 · 호텔서 택시 5분)',
+                      lat: 24.1423,
+                      lng: 120.6787
+                    },
+                    {
+                      id: 'tc-d1-4',
+                      name: '궁원안과 (미야하라)',
+                      category: 'food',
+                      memo: '13:30 아이스크림 디저트 & 기념품 구경 (10:00~21:00)',
+                      lat: 24.13783,
+                      lng: 120.68353
+                    },
+                    {
+                      id: 'tc-d1-5',
+                      name: '류촨 수변 산책로',
+                      category: 'attraction',
+                      memo: '18:00 호텔 체크인 휴식 후 크리스마스 일루미네이션 산책',
+                      lat: 24.142485,
+                      lng: 120.67709
+                    },
+                    {
+                      id: 'tc-d1-6',
+                      name: '이중제 야시장',
+                      category: 'food',
+                      memo: '19:30 숙소 코앞(도보 1~2분) 야시장 야식 (평일 22:00 전후 마감)',
+                      lat: 24.147968,
+                      lng: 120.684428
+                    },
+                    {
+                      id: 'tc-d1-7',
+                      name: '체크인 타이중 라이라이 호텔',
+                      category: 'shop',
+                      memo: '야시장 후 숙소 복귀 · 휴식',
+                      lat: 24.1502,
+                      lng: 120.6845
+                    },
+                    {
+                      id: 'tc-r1-1',
+                      name: '지에요우 우육면 성공점',
+                      category: 'food',
+                      emoji: '🍽️',
+                      excludeFromRoute: true,
+                      memo: '★4.5 · 저녁 착석 옵션 · 목 17:00~02:00 · 홍샤오 우육면·새우 물만두',
+                      mapUrl: 'https://maps.google.com/maps?cid=18103567924423334156',
+                      lat: 24.1453,
+                      lng: 120.6774
+                    }
+                  ]
+                },
+                {
+                  id: 'tc-day-2',
+                  label: 'Day 2 (12.25 금)',
+                  places: [
+                    {
+                      id: 'tc-d2-0',
+                      name: '체크인 타이중 라이라이 호텔',
+                      category: 'shop',
+                      memo: '07:35 숙소 출발 → HSR 타이중역 우버 이동 (약 20~25분)',
+                      lat: 24.1502,
+                      lng: 120.6845
+                    },
+                    {
+                      id: 'tc-d2-1',
+                      name: 'HSR 타이중역',
+                      category: 'transport',
+                      memo: '08:00 호텔서 우버 20~25분 → HSR 탑승 (약 40분 · 외국인 20% 할인)',
+                      lat: 24.111755,
+                      lng: 120.615926
+                    },
+                    {
+                      id: 'tc-d2-2',
+                      name: '타이난 기차역',
+                      category: 'transport',
+                      memo: '09:30 사룬선(구간차) 환승 도착 (약 25분)',
+                      lat: 22.9971,
+                      lng: 120.213
+                    },
+                    {
+                      id: 'tc-d2-3',
+                      name: '츠칸러우',
+                      category: 'attraction',
+                      memo: '10:00 온체 우육탕 아침 후 츠칸러우 관람',
+                      lat: 22.9975,
+                      lng: 120.20281
+                    },
+                    {
+                      id: 'tc-d2-4',
+                      name: '궈화제 (영락시장)',
+                      category: 'food',
+                      memo: '11:30 완궈(푸성하오)·새우덮밥(아이청·지핀) 미식 투어',
+                      lat: 22.9974,
+                      lng: 120.1987
+                    },
+                    {
+                      id: 'tc-d2-5',
+                      name: '션농제',
+                      category: 'attraction',
+                      memo: '13:00 고풍스러운 옛 골목 산책',
+                      lat: 22.99776,
+                      lng: 120.19608
+                    },
+                    {
+                      id: 'tc-d2-6',
+                      name: '하야시 백화점',
+                      category: 'shop',
+                      memo: '14:30 레트로 감성 백화점 구경',
+                      lat: 22.99167,
+                      lng: 120.20222
+                    },
+                    {
+                      id: 'tc-d2-7',
+                      name: '타이난 공자묘',
+                      category: 'attraction',
+                      memo: '15:30 공자묘 산책 & 릴리 과일가게 빙수·두화',
+                      lat: 22.99028,
+                      lng: 120.20417
+                    },
+                    {
+                      id: 'tc-d2-8',
+                      name: '두샤오웨 본점',
+                      category: 'food',
+                      memo: '17:00 원조 단짜이몐 저녁 → HSR 타이중 복귀 (20:00 전후 도착)',
+                      lat: 22.9923,
+                      lng: 120.2036
+                    },
+                    {
+                      id: 'tc-d2-9',
+                      name: '체크인 타이중 라이라이 호텔',
+                      category: 'shop',
+                      memo: '20:30 타이난 당일치기 후 숙소 복귀 · 휴식',
+                      lat: 24.1502,
+                      lng: 120.6845
+                    }
+                  ]
+                },
+                {
+                  id: 'tc-day-3',
+                  label: 'Day 3 (12.26 토)',
+                  places: [
+                    {
+                      id: 'tc-d3-0',
+                      name: '체크인 타이중 라이라이 호텔',
+                      category: 'shop',
+                      memo: '09:30 숙소 출발 → 심계신촌 이동',
+                      lat: 24.1502,
+                      lng: 120.6845
+                    },
+                    {
+                      id: 'tc-d3-1',
+                      name: '심계신촌 (審計新村)',
+                      category: 'attraction',
+                      memo: '10:00 브런치 & 토요일 플리마켓 · 독립서점·소품숍',
+                      lat: 24.1449,
+                      lng: 120.6626
+                    },
+                    {
+                      id: 'tc-d3-2',
+                      name: '국립 타이중 극장',
+                      category: 'attraction',
+                      memo: '13:00 이토 도요 건축 & 옥상 하늘정원 (11:30~21:00 · 월 휴관)',
+                      lat: 24.16278,
+                      lng: 120.64056
+                    },
+                    {
+                      id: 'tc-d3-3',
+                      name: '고미습지 (Gaomei Wetlands)',
+                      category: 'attraction',
+                      memo: '14:45 서해안 일몰(17:15~20) · 만조 통제 사전 확인 · 방풍 겉옷 필수',
+                      lat: 24.312059,
+                      lng: 120.549704
+                    },
+                    {
+                      id: 'tc-d3-4',
+                      name: '펑지아 야시장',
+                      category: 'food',
+                      memo: '19:00 서쪽→시내 복귀 동선 야시장 (지파이·우유튀김 · 현금 지참)',
+                      lat: 24.17729,
+                      lng: 120.64659
+                    },
+                    {
+                      id: 'tc-d3-5',
+                      name: '체크인 타이중 라이라이 호텔',
+                      category: 'shop',
+                      memo: '21:30 펑지아 야시장 후 숙소 복귀 · 휴식',
+                      lat: 24.1502,
+                      lng: 120.6845
+                    },
+                    {
+                      id: 'tc-r3-1',
+                      name: '산커우 어러 친메이점',
+                      category: 'food',
+                      emoji: '🍽️',
+                      excludeFromRoute: true,
+                      memo: '★4.6 · 아침·브런치 · 토 08:00~17:00 · 심계신촌 인근 치킨 카레·브런치',
+                      mapUrl: 'https://maps.google.com/maps?cid=9665422933547883811',
+                      lat: 24.1462,
+                      lng: 120.6632
+                    },
+                    {
+                      id: 'tc-r3-2',
+                      name: 'CHER AQUA 玳.瀞',
+                      category: 'food',
+                      emoji: '🍽️',
+                      excludeFromRoute: true,
+                      memo: '★4.8 · 점심 · 토 11:30~21:00 · 국립 타이중 극장 1층 모던 대만요리·티',
+                      mapUrl: 'https://maps.google.com/maps?cid=6382071392274581361',
+                      lat: 24.16305,
+                      lng: 120.64085
+                    },
+                    {
+                      id: 'tc-r3-3',
+                      name: '신위안 (馨苑小料理)',
+                      category: 'food',
+                      emoji: '🍽️',
+                      excludeFromRoute: true,
+                      memo: '★4.8 · 점심 · 토 11:30~20:30 · 미쉐린 빕구르망 소인원 대만 가정식',
+                      mapUrl: 'https://maps.google.com/maps?cid=12101457283560568515',
+                      lat: 24.1468,
+                      lng: 120.6656
+                    },
+                    {
+                      id: 'tc-r3-4',
+                      name: '이딩 훠궈 차오푸점',
+                      category: 'food',
+                      emoji: '🍽️',
+                      excludeFromRoute: true,
+                      memo: '★4.8 · 점심 · 토 11:30~24:00 · 극장 도보권 백탕·마라탕 훠궈',
+                      mapUrl: 'https://maps.google.com/maps?cid=9877405424731306392',
+                      lat: 24.166899,
+                      lng: 120.637689
+                    },
+                    {
+                      id: 'tc-r3-5',
+                      name: '우마 샤브 후이중점',
+                      category: 'food',
+                      emoji: '🍽️',
+                      excludeFromRoute: true,
+                      memo: '★4.9 · 점심 · 토 11:00~23:30 · 극장 인근 프리미엄 1인 샤브샤브 (예약 권장)',
+                      mapUrl: 'https://maps.google.com/maps?cid=14940520968745791653',
+                      lat: 24.1603,
+                      lng: 120.6442
+                    }
+                  ]
+                },
+                {
+                  id: 'tc-day-4',
+                  label: 'Day 4 (12.27 일)',
+                  places: [
+                    {
+                      id: 'tc-d4-0',
+                      name: '체크인 타이중 라이라이 호텔',
+                      category: 'shop',
+                      memo: '09:00 숙소 출발 → 타이중역·루강 이동',
+                      lat: 24.1502,
+                      lng: 120.6845
+                    },
+                    {
+                      id: 'tc-d4-1',
+                      name: '루강 라오제',
+                      category: 'attraction',
+                      memo: '09:30 타이중역 버스 이동 · 옛 항구거리 산책 & 굴전·면선 점심 (10:00~18:00)',
+                      lat: 24.05594,
+                      lng: 120.43167
+                    },
+                    {
+                      id: 'tc-d4-2',
+                      name: '루강 용산사',
+                      category: 'attraction',
+                      memo: '12:00 루강 용산사 관람 (07:00~20:00)',
+                      lat: 24.05047,
+                      lng: 120.43558
+                    },
+                    {
+                      id: 'tc-d4-3',
+                      name: '장화 선형차고',
+                      category: 'attraction',
+                      memo: '13:30 부채꼴 기관차 차고지 (주말 10:00~16:00) → 장화역 기차 복귀(15분)',
+                      lat: 24.08611,
+                      lng: 120.5402
+                    },
+                    {
+                      id: 'tc-d4-4',
+                      name: '초오도 (Calligraphy Greenway)',
+                      category: 'food',
+                      memo: '17:00 도심 녹지 산책 & 저녁 식사·서점·카페 탐방',
+                      lat: 24.1495,
+                      lng: 120.6642
+                    },
+                    {
+                      id: 'tc-d4-5',
+                      name: '체크인 타이중 라이라이 호텔',
+                      category: 'shop',
+                      memo: '저녁 식사 후 숙소 복귀 · 휴식',
+                      lat: 24.1502,
+                      lng: 120.6845
+                    },
+                    {
+                      id: 'tc-r4-1',
+                      name: '텐진 거우부리 탕바오',
+                      category: 'food',
+                      emoji: '🍽️',
+                      excludeFromRoute: true,
+                      memo: '★4.4 · 아침 · 일 05:30~11:30 · 타이중역 인근 육즙 탕바오·딴삥 (현금)',
+                      mapUrl: 'https://maps.google.com/maps?cid=13510832879522260347',
+                      lat: 24.1342,
+                      lng: 120.6866
+                    },
+                    {
+                      id: 'tc-r4-2',
+                      name: '추인 룽산 몐셴후 루강점',
+                      category: 'food',
+                      emoji: '🍽️',
+                      excludeFromRoute: true,
+                      memo: '★4.3 · 점심 · 일 06:00~16:00 · 루강 대표 면선 노포·수제 고추소스 (현금)',
+                      mapUrl: 'https://maps.google.com/maps?cid=16172186923126864000',
+                      lat: 24.0541,
+                      lng: 120.4342
+                    },
+                    {
+                      id: 'tc-r4-3',
+                      name: '루강 선어 쥐안삥',
+                      category: 'food',
+                      emoji: '🍽️',
+                      excludeFromRoute: true,
+                      memo: '★4.5 · 점심 · 토·일 10:30~18:30 · 루강 라오제 바삭한 굴 롤·옛날 홍차 (현금)',
+                      mapUrl: 'https://maps.google.com/maps?cid=14698574507653290844',
+                      lat: 24.0568,
+                      lng: 120.4312
+                    },
+                    {
+                      id: 'tc-r4-4',
+                      name: '라오룽스 로우바오 본점',
+                      category: 'food',
+                      emoji: '🍽️',
+                      excludeFromRoute: true,
+                      memo: '★4.3 · 간식 · 일 08:00~19:00 · 용산사 인근 표고버섯 돼지고기 만두 (현금)',
+                      mapUrl: 'https://maps.google.com/maps?cid=9157472667141286174',
+                      lat: 24.0512,
+                      lng: 120.4358
+                    },
+                    {
+                      id: 'tc-r4-5',
+                      name: '우마 야키니쿠 위안디점',
+                      category: 'food',
+                      emoji: '🍽️',
+                      excludeFromRoute: true,
+                      memo: '★4.9 · 저녁 · 일 11:00~24:00 · 초오도 옆 타이중 대표 야키니쿠 (예약 필수)',
+                      mapUrl: 'https://maps.google.com/maps?cid=16182214227594615972',
+                      lat: 24.150723,
+                      lng: 120.666349
+                    },
+                    {
+                      id: 'tc-r4-6',
+                      name: '차리우 야키니쿠 공이점',
+                      category: 'food',
+                      emoji: '🍽️',
+                      excludeFromRoute: true,
+                      memo: '★4.7 · 저녁 · 일 11:00~02:00 · 공이로 인기 일식 야키니쿠 (예약 필수)',
+                      mapUrl: 'https://maps.google.com/maps?cid=9674037232768709492',
+                      lat: 24.1509,
+                      lng: 120.6545
+                    },
+                    {
+                      id: 'tc-r4-7',
+                      name: '산신 창시점',
+                      category: 'food',
+                      emoji: '🍽️',
+                      excludeFromRoute: true,
+                      memo: '★4.8 · 저녁 · 일 11:15~14:30, 17:15~21:30 · 미쉐린 추천 대만 창작요리 (예약 권장)',
+                      mapUrl: 'https://maps.google.com/maps?cid=9845079261074414778',
+                      lat: 24.1413,
+                      lng: 120.6621
+                    }
+                  ]
+                },
+                {
+                  id: 'tc-day-5',
+                  label: 'Day 5 (12.28 월)',
+                  places: [
+                    {
+                      id: 'tc-d5-1',
+                      name: '체크인 타이중 라이라이 호텔',
+                      category: 'shop',
+                      memo: '10:00 체크아웃(11:00 전) & 무료 짐 보관',
+                      lat: 24.1502,
+                      lng: 120.6845
+                    },
+                    {
+                      id: 'tc-d5-2',
+                      name: '춘수당 창시점 (사위점)',
+                      category: 'food',
+                      memo: '10:30 원조 펄 밀크티·우육면·쿵푸면 브런치 (매일 08:30~22:00)',
+                      lat: 24.138,
+                      lng: 120.673
+                    },
+                    {
+                      id: 'tc-d5-3',
+                      name: '친메이 성품서점·백화점',
+                      category: 'shop',
+                      memo: '12:30 태양병·펑리수·대만 차 기념품 쇼핑 & 카페 휴식',
+                      lat: 24.151335,
+                      lng: 120.664001
+                    },
+                    {
+                      id: 'tc-d5-3b',
+                      name: '체크인 타이중 라이라이 호텔',
+                      category: 'shop',
+                      memo: '15:30 보관한 짐 픽업 → 타이중 공항으로 이동',
+                      lat: 24.1502,
+                      lng: 120.6845
+                    },
+                    {
+                      id: 'tc-d5-4',
+                      name: '타이중 국제공항 T1 (RMQ)',
+                      category: 'transport',
+                      memo: '16:20 공항 도착 → 18:30 진에어 LJ 0188 출국',
+                      lat: 24.2647,
+                      lng: 120.621
+                    },
+                    {
+                      id: 'tc-r5-1',
+                      name: '칭징저 훠궈 공이로점',
+                      category: 'food',
+                      emoji: '🍽️',
+                      excludeFromRoute: true,
+                      memo: '★4.3 · 이른 저녁 · 월 11:00~02:00 · 한글 메뉴·가성비 1인 훠궈 (공항 전 추천)',
+                      mapUrl: 'https://maps.google.com/maps?cid=4747616121786014471',
+                      lat: 24.150875,
+                      lng: 120.654033
+                    },
+                    {
+                      id: 'tc-r5-2',
+                      name: '푸구이팅',
+                      category: 'food',
+                      emoji: '🍽️',
+                      excludeFromRoute: true,
+                      memo: '★4.3 · 이른 저녁 · 월 11:00~20:00 · 호텔 인근 미쉐린 빕구르망 거위고기 면선 (현금)',
+                      mapUrl: 'https://maps.google.com/maps?cid=12455772372230563349',
+                      lat: 24.140254,
+                      lng: 120.67819
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              id: 'trip-paris',
+              title: '🇫🇷 파리 여행',
+              subtitle: 'API 키 없이 바로 쓰는 날짜별 동선 지도',
+              defaultCenter: [48.862, 2.325],
+              flights: [],
+              activeDayId: 'day-1',
+              days: [
+                {
+                  id: 'day-1',
+                  label: 'Day 1',
+                  places: [
+                    {
+                      id: 'p-101',
+                      name: '루브르 박물관',
+                      category: 'attraction',
+                      memo: '오전 입장 추천 · 피라미드 앞 사진',
+                      lat: 48.8606,
+                      lng: 2.3376
+                    },
+                    {
+                      id: 'p-102',
+                      name: '팔레 루아얄 정원',
+                      category: 'attraction',
+                      memo: '도보 이동 · 회랑 산책 및 카페',
+                      lat: 48.865,
+                      lng: 2.3377
+                    },
+                    {
+                      id: 'p-103',
+                      name: '오페라 가르니에',
+                      category: 'attraction',
+                      memo: '내부 관람 예약 확인',
+                      lat: 48.87194,
+                      lng: 2.33167
+                    }
+                  ]
+                },
+                {
+                  id: 'day-2',
+                  label: 'Day 2',
+                  places: [
+                    {
+                      id: 'p-201',
+                      name: '오르세 미술관',
+                      category: 'attraction',
+                      memo: '인상파 전시실 먼저 관람',
+                      lat: 48.859972,
+                      lng: 2.326527
+                    },
+                    {
+                      id: 'p-202',
+                      name: '에펠탑',
+                      category: 'attraction',
+                      memo: '샹 드 마르스 공원 포토스팟',
+                      lat: 48.8584,
+                      lng: 2.2945
+                    },
+                    {
+                      id: 'p-203',
+                      name: '에투알 개선문',
+                      category: 'attraction',
+                      memo: '전망대 일몰 타임 추천',
+                      lat: 48.8738,
+                      lng: 2.295
+                    },
+                    {
+                      id: 'p-204',
+                      name: '노트르담 대성당',
+                      category: 'attraction',
+                      memo: '시테섬 야경 산책',
+                      lat: 48.853,
+                      lng: 2.3499
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        };
+      }
+
+      let state = loadState();
+      let pickMode = false;
+      let editingPlaceId = null;
+      let selectedPlaceId = null;
+      let pendingConfirmCallback = null;
+      let draggedIndex = null;
+      let toastTimer = null;
+
+      // Leaflet objects
+      let map = null;
+      let tileLayer = null;
+      let routeLayerGroup = null;
+      let markerById = {};
+
+      // DOM elements
+      const tripTitleText = document.getElementById('tripTitleText');
+      const tripSubtitleText = document.getElementById('tripSubtitleText');
+      const tripSelector = document.getElementById('tripSelector');
+      const newTripBtn = document.getElementById('newTripBtn');
+      const dayTabsContainer = document.getElementById('dayTabsContainer');
+      const activeDayHeading = document.getElementById('activeDayHeading');
+      const dayStopCount = document.getElementById('dayStopCount');
+      const dayTotalDist = document.getElementById('dayTotalDist');
+      const gmapsRouteLink = document.getElementById('gmapsRouteLink');
+      const deleteDayBtn = document.getElementById('deleteDayBtn');
+      const placesListContainer = document.getElementById('placesListContainer');
+      const pickModeBanner = document.getElementById('pickModeBanner');
+      const pickOnMapBtn = document.getElementById('pickOnMapBtn');
+      const cancelPickBtn = document.getElementById('cancelPickBtn');
+      const fitBoundsBtn = document.getElementById('fitBoundsBtn');
+      const toggleArrowBtn = document.getElementById('toggleArrowBtn');
+      const toggleDistBtn = document.getElementById('toggleDistBtn');
+      const toggleStyleBtn = document.getElementById('toggleStyleBtn');
+      const openAddModalBtn = document.getElementById('openAddModalBtn');
+      const quickPickBtn = document.getElementById('quickPickBtn');
+
+      // Modals
+      const placeModal = document.getElementById('placeModal');
+      const placeModalTitle = document.getElementById('placeModalTitle');
+      const closePlaceModalBtn = document.getElementById('closePlaceModalBtn');
+      const cancelPlaceModalBtn = document.getElementById('cancelPlaceModalBtn');
+      const placeForm = document.getElementById('placeForm');
+      const searchSection = document.getElementById('searchSection');
+      const placeSearchInput = document.getElementById('placeSearchInput');
+      const searchPlaceBtn = document.getElementById('searchPlaceBtn');
+      const searchStatusText = document.getElementById('searchStatusText');
+      const searchResultsList = document.getElementById('searchResultsList');
+      const placeNameInput = document.getElementById('placeNameInput');
+      const placeCategorySelect = document.getElementById('placeCategorySelect');
+      const placeMemoInput = document.getElementById('placeMemoInput');
+      const placeLatInput = document.getElementById('placeLatInput');
+      const placeLngInput = document.getElementById('placeLngInput');
+
+      const editTitleBtn = document.getElementById('editTitleBtn');
+      const titleModal = document.getElementById('titleModal');
+      const titleForm = document.getElementById('titleForm');
+      const tripTitleInput = document.getElementById('tripTitleInput');
+      const cancelTitleModalBtn = document.getElementById('cancelTitleModalBtn');
+
+      const confirmModal = document.getElementById('confirmModal');
+      const confirmModalTitle = document.getElementById('confirmModalTitle');
+      const confirmModalMessage = document.getElementById('confirmModalMessage');
+      const confirmCancelBtn = document.getElementById('confirmCancelBtn');
+      const confirmOkBtn = document.getElementById('confirmOkBtn');
+
+      const exportBtn = document.getElementById('exportBtn');
+      const importInput = document.getElementById('importInput');
+      const resetBtn = document.getElementById('resetBtn');
+      const toastEl = document.getElementById('toastEl');
+
+      function loadState() {
+        try {
+          const raw = localStorage.getItem(STORAGE_KEY);
+          if (raw) {
+            const parsed = JSON.parse(raw);
+            if (parsed && Array.isArray(parsed.trips) && parsed.trips.length > 0) {
+              return parsed;
+            }
+          }
+        } catch (err) {
+          // Ignore storage errors in restricted environments
+        }
+        return getDefaultState();
+      }
+
+      function saveState() {
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+        } catch (err) {
+          // Ignore storage errors
+        }
+      }
+
+      function showToast(msg) {
+        toastEl.textContent = msg;
+        toastEl.classList.remove('hidden');
+        if (toastTimer) clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => {
+          toastEl.classList.add('hidden');
+        }, 2400);
+      }
+
+      function getActiveTrip() {
+        let trip = state.trips.find((t) => t.id === state.activeTripId);
+        if (!trip && state.trips.length > 0) {
+          trip = state.trips[0];
+          state.activeTripId = trip.id;
+        }
+        return trip;
+      }
+
+      function getActiveDay() {
+        const trip = getActiveTrip();
+        if (!trip) return null;
+        let day = trip.days.find((d) => d.id === trip.activeDayId);
+        if (!day && trip.days.length > 0) {
+          day = trip.days[0];
+          trip.activeDayId = day.id;
+        }
+        return day;
+      }
+
+      function haversineMeters(lat1, lng1, lat2, lng2) {
+        const R = 6371000;
+        const toRad = (deg) => (deg * Math.PI) / 180;
+        const dLat = toRad(lat2 - lat1);
+        const dLng = toRad(lng2 - lng1);
+        const a =
+          Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+          Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) * Math.sin(dLng / 2);
+        const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+        return R * c;
+      }
+
+      function formatDistance(meters) {
+        if (!Number.isFinite(meters) || meters <= 0) return '0m';
+        if (meters < 1000) return Math.round(meters) + 'm';
+        return (meters / 1000).toFixed(1) + 'km';
+      }
+
+      function escapeHtml(str) {
+        return String(str || '')
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;')
+          .replace(/'/g, '&#39;');
+      }
+
+      function initMap() {
+        const trip = getActiveTrip();
+        const center = (trip && trip.defaultCenter) || [24.2647, 120.621];
+        map = L.map('map', {
+          center: center,
+          zoom: 12,
+          zoomControl: true
+        });
+
+        setTileLayer(state.mapStyle);
+        routeLayerGroup = L.layerGroup().addTo(map);
+
+        map.on('click', (e) => {
+          if (!pickMode) return;
+          setPickMode(false);
+          openAddModal({
+            lat: Number(e.latlng.lat.toFixed(6)),
+            lng: Number(e.latlng.lng.toFixed(6))
+          });
+        });
+
+        window.addEventListener('resize', () => {
+          if (map) map.invalidateSize();
+        });
+      }
+
+      function setTileLayer(styleKey) {
+        if (tileLayer) {
+          map.removeLayer(tileLayer);
+        }
+        const cfg = TILE_LAYERS[styleKey] || TILE_LAYERS.street;
+        tileLayer = L.tileLayer(cfg.url, cfg.options).addTo(map);
+      }
+
+      function setPickMode(enabled) {
+        pickMode = enabled;
+        document.body.classList.toggle('map-pick-mode', enabled);
+        pickModeBanner.classList.toggle('hidden', !enabled);
+        if (enabled) {
+          pickOnMapBtn.classList.add('bg-blue-600', 'text-white', 'border-blue-600');
+          pickOnMapBtn.classList.remove('bg-white', 'text-blue-600', 'border-slate-200');
+          showToast('지도에서 핀을 찍을 위치를 클릭하세요.');
+        } else {
+          pickOnMapBtn.classList.remove('bg-blue-600', 'text-white', 'border-blue-600');
+          pickOnMapBtn.classList.add('bg-white', 'text-blue-600', 'border-slate-200');
+        }
+      }
+
+      function renderMap(shouldFitBounds) {
+        if (!map || !routeLayerGroup) return;
+        routeLayerGroup.clearLayers();
+        markerById = {};
+
+        const trip = getActiveTrip();
+        const day = getActiveDay();
+        const places = day ? day.places : [];
+        const routePlaces = places.filter((p) => !p.excludeFromRoute);
+        const candidatePlaces = places.filter((p) => p.excludeFromRoute);
+        const coords = [];
+
+        // Draw dashed route segments & directional arrows (only for routePlaces)
+        for (let i = 0; i < routePlaces.length - 1; i++) {
+          const p1 = routePlaces[i];
+          const p2 = routePlaces[i + 1];
+          const ll1 = L.latLng(p1.lat, p1.lng);
+          const ll2 = L.latLng(p2.lat, p2.lng);
+
+          L.polyline([ll1, ll2], {
+            color: '#475569',
+            weight: 3,
+            opacity: 0.82,
+            dashArray: '6, 8'
+          }).addTo(routeLayerGroup);
+
+          const midLat = (p1.lat + p2.lat) / 2;
+          const midLng = (p1.lng + p2.lng) / 2;
+
+          if (state.showArrows) {
+            const pt1 = map.latLngToLayerPoint(ll1);
+            const pt2 = map.latLngToLayerPoint(ll2);
+            const angleDeg = (Math.atan2(pt2.y - pt1.y, pt2.x - pt1.x) * 180) / Math.PI;
+            const arrowIcon = L.divIcon({
+              className: 'arrow-marker-wrap',
+              iconSize: [22, 22],
+              iconAnchor: [11, 11],
+              html: `<div style="transform: rotate(${angleDeg.toFixed(1)}deg); display:flex; align-items:center; justify-content:center; width:22px; height:22px;">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
+                  <circle cx="12" cy="12" r="10" fill="#ffffff" stroke="#3b82f6" stroke-width="2"/>
+                  <path d="M9 7.5L16.5 12L9 16.5V7.5Z" fill="#2563eb"/>
+                </svg>
+              </div>`
+            });
+            L.marker([midLat, midLng], { icon: arrowIcon, interactive: false, zIndexOffset: 200 }).addTo(routeLayerGroup);
+          }
+
+          if (state.showDistOnMap) {
+            const distMeters = haversineMeters(p1.lat, p1.lng, p2.lat, p2.lng);
+            const labelLat = p1.lat + (p2.lat - p1.lat) * 0.35;
+            const labelLng = p1.lng + (p2.lng - p1.lng) * 0.35;
+            const distIcon = L.divIcon({
+              className: '',
+              iconSize: [0, 0],
+              html: `<div class="dist-map-label" style="transform: translate(-50%, -130%);">${formatDistance(distMeters)}</div>`
+            });
+            L.marker([labelLat, labelLng], { icon: distIcon, interactive: false, zIndexOffset: 150 }).addTo(routeLayerGroup);
+          }
+        }
+
+        // Draw numbered category markers for main route
+        routePlaces.forEach((place, idx) => {
+          const cat = CATEGORIES[place.category] || CATEGORIES.attraction;
+          const isSelected = selectedPlaceId === place.id;
+          const markerIcon = L.divIcon({
+            className: '',
+            iconSize: [32, 32],
+            iconAnchor: [16, 16],
+            popupAnchor: [0, -16],
+            html: `<div class="pin-marker ${isSelected ? 'active' : ''}" style="background-color:${cat.color};">${idx + 1}</div>`
+          });
+
+          const gmapsUrl = place.mapUrl || `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(place.lat + ',' + place.lng)}`;
+          const popupHtml = `
+            <div style="min-width:170px;">
+              <div style="display:flex; align-items:center; gap:6px; margin-bottom:4px;">
+                <span style="display:inline-flex; align-items:center; justify-content:center; width:20px; height:20px; border-radius:9999px; background:${cat.color}; color:#fff; font-size:11px; font-weight:700;">${idx + 1}</span>
+                <strong style="font-size:13px; color:#0f172a;">${escapeHtml(place.name)}</strong>
+              </div>
+              <div style="font-size:11px; color:#64748b; margin-bottom:6px;">${escapeHtml(cat.label)}</div>
+              ${place.memo ? `<div style="font-size:12px; color:#334155; background:#f8fafc; padding:5px 8px; border-radius:6px; margin-bottom:8px;">${escapeHtml(place.memo)}</div>` : ''}
+              <a href="${gmapsUrl}" target="_blank" rel="noopener noreferrer" style="display:inline-block; font-size:11px; font-weight:600; color:#2563eb; text-decoration:none;">구글 지도에서 열기 ↗</a>
+            </div>
+          `;
+
+          const marker = L.marker([place.lat, place.lng], { icon: markerIcon, zIndexOffset: 500 + idx })
+            .bindPopup(popupHtml)
+            .addTo(routeLayerGroup);
+
+          marker.on('click', () => {
+            selectedPlaceId = place.id;
+            renderPlacesList();
+          });
+
+          markerById[place.id] = marker;
+          coords.push([place.lat, place.lng]);
+        });
+
+        // Draw 🍽️ emoji markers for candidate restaurants (no route arrows)
+        candidatePlaces.forEach((place, idx) => {
+          const isSelected = selectedPlaceId === place.id;
+          const emojiChar = place.emoji || '🍽️';
+          const markerIcon = L.divIcon({
+            className: '',
+            iconSize: [34, 34],
+            iconAnchor: [17, 17],
+            popupAnchor: [0, -17],
+            html: `<div class="emoji-pin-marker ${isSelected ? 'active' : ''}">${emojiChar}</div>`
+          });
+
+          const gmapsUrl = place.mapUrl || `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(place.lat + ',' + place.lng)}`;
+          const popupHtml = `
+            <div style="min-width:185px;">
+              <div style="display:flex; align-items:center; gap:6px; margin-bottom:4px;">
+                <span style="display:inline-flex; align-items:center; justify-content:center; width:22px; height:22px; border-radius:9999px; background:#fff7ed; border:1.5px solid #f97316; font-size:13px;">${emojiChar}</span>
+                <strong style="font-size:13px; color:#0f172a;">${escapeHtml(place.name)}</strong>
+              </div>
+              <div style="font-size:11px; color:#ea580c; font-weight:600; margin-bottom:6px;">주변 추천 맛집 (화살표 보류)</div>
+              ${place.memo ? `<div style="font-size:12px; color:#334155; background:#fff7ed; padding:5px 8px; border-radius:6px; margin-bottom:8px;">${escapeHtml(place.memo)}</div>` : ''}
+              <a href="${gmapsUrl}" target="_blank" rel="noopener noreferrer" style="display:inline-block; font-size:11px; font-weight:600; color:#2563eb; text-decoration:none;">구글 지도에서 열기 ↗</a>
+            </div>
+          `;
+
+          const marker = L.marker([place.lat, place.lng], { icon: markerIcon, zIndexOffset: 650 + idx })
+            .bindPopup(popupHtml)
+            .addTo(routeLayerGroup);
+
+          marker.on('click', () => {
+            selectedPlaceId = place.id;
+            renderPlacesList();
+          });
+
+          markerById[place.id] = marker;
+          coords.push([place.lat, place.lng]);
+        });
+
+        if (shouldFitBounds) {
+          if (coords.length === 1) {
+            map.setView(coords[0], 13);
+          } else if (coords.length > 1) {
+            map.fitBounds(L.latLngBounds(coords), { padding: [46, 46], maxZoom: 15 });
+          } else if (trip && trip.defaultCenter) {
+            map.setView(trip.defaultCenter, 12);
+          }
+        }
+      }
+
+      function renderTripSelector() {
+        tripSelector.innerHTML = '';
+        state.trips.forEach((t) => {
+          const opt = document.createElement('option');
+          opt.value = t.id;
+          opt.textContent = t.title;
+          if (t.id === state.activeTripId) opt.selected = true;
+          tripSelector.appendChild(opt);
+        });
+      }
+
+      function renderDayTabs() {
+        const trip = getActiveTrip();
+        dayTabsContainer.innerHTML = '';
+        if (!trip) return;
+
+        trip.days.forEach((day) => {
+          const isActive = day.id === trip.activeDayId;
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.dataset.dayId = day.id;
+          btn.className = isActive
+            ? 'px-3.5 py-1.5 rounded-full text-xs font-bold bg-blue-600 text-white shadow-sm shrink-0 transition'
+            : 'px-3.5 py-1.5 rounded-full text-xs font-semibold bg-white text-slate-600 border border-slate-200 hover:bg-slate-50 shrink-0 transition';
+          btn.textContent = day.label;
+          btn.addEventListener('click', () => {
+            trip.activeDayId = day.id;
+            selectedPlaceId = null;
+            saveState();
+            renderAll(true);
+          });
+          dayTabsContainer.appendChild(btn);
+        });
+
+        const addDayBtn = document.createElement('button');
+        addDayBtn.type = 'button';
+        addDayBtn.className = 'px-3 py-1.5 rounded-full text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 shrink-0 transition inline-flex items-center gap-1';
+        addDayBtn.innerHTML = '<span>+ Day</span>';
+        addDayBtn.addEventListener('click', () => {
+          const nextNum = trip.days.length + 1;
+          const newDay = {
+            id: 'day-' + Date.now(),
+            label: 'Day ' + nextNum,
+            places: []
+          };
+          trip.days.push(newDay);
+          trip.activeDayId = newDay.id;
+          selectedPlaceId = null;
+          saveState();
+          renderAll(false);
+          showToast(newDay.label + ' 일정이 추가되었습니다.');
+        });
+        dayTabsContainer.appendChild(addDayBtn);
+      }
+
+      function renderHeaderAndSummary() {
+        const trip = getActiveTrip();
+        const day = getActiveDay();
+        const places = day ? day.places : [];
+        const routePlaces = places.filter((p) => !p.excludeFromRoute);
+        const candidatePlaces = places.filter((p) => p.excludeFromRoute);
+
+        tripTitleText.textContent = trip ? trip.title : '여행 동선 플래너';
+        tripSubtitleText.textContent = (trip && trip.subtitle) ? trip.subtitle : 'API 키 없이 바로 쓰는 날짜별 동선 지도';
+
+        activeDayHeading.textContent = day ? day.label : 'Day 1';
+        dayStopCount.textContent = candidatePlaces.length > 0
+          ? `${routePlaces.length}곳 · 🍽️${candidatePlaces.length}`
+          : `${routePlaces.length}곳`;
+
+        let totalMeters = 0;
+        for (let i = 0; i < routePlaces.length - 1; i++) {
+          totalMeters += haversineMeters(routePlaces[i].lat, routePlaces[i].lng, routePlaces[i + 1].lat, routePlaces[i + 1].lng);
+        }
+        dayTotalDist.textContent = `총 직선 이동 거리: ${formatDistance(totalMeters)}`;
+
+        // Update Google Maps multi-stop directions link (main route only)
+        if (routePlaces.length >= 2) {
+          const origin = `${routePlaces[0].lat},${routePlaces[0].lng}`;
+          const destination = `${routePlaces[routePlaces.length - 1].lat},${routePlaces[routePlaces.length - 1].lng}`;
+          const waypoints = routePlaces.slice(1, -1).map((p) => `${p.lat},${p.lng}`).join('|');
+          let url = `https://www.google.com/maps/dir/?api=1&origin=${encodeURIComponent(origin)}&destination=${encodeURIComponent(destination)}`;
+          if (waypoints) url += `&waypoints=${encodeURIComponent(waypoints)}`;
+          gmapsRouteLink.href = url;
+          gmapsRouteLink.classList.remove('opacity-40', 'pointer-events-none');
+        } else if (routePlaces.length === 1) {
+          gmapsRouteLink.href = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(routePlaces[0].lat + ',' + routePlaces[0].lng)}`;
+          gmapsRouteLink.classList.remove('opacity-40', 'pointer-events-none');
+        } else {
+          gmapsRouteLink.href = 'https://www.google.com/maps';
+          gmapsRouteLink.classList.add('opacity-40', 'pointer-events-none');
+        }
+
+        const dayCount = trip ? trip.days.length : 1;
+        deleteDayBtn.disabled = dayCount <= 1;
+        deleteDayBtn.classList.toggle('opacity-30', dayCount <= 1);
+      }
+
+      function renderMapControlStates() {
+        if (state.showArrows) {
+          toggleArrowBtn.className = 'w-9 h-9 inline-flex items-center justify-center bg-blue-600 text-white border border-blue-600 rounded-xl shadow-md transition';
+          toggleArrowBtn.title = '화살표 켜짐 (클릭해 끄기)';
+          toggleArrowBtn.innerHTML = '<i data-lucide="move-right" class="w-4 h-4"></i>';
+        } else {
+          toggleArrowBtn.className = 'w-9 h-9 inline-flex items-center justify-center bg-white hover:bg-slate-50 text-slate-500 border border-slate-200 rounded-xl shadow-md transition';
+          toggleArrowBtn.title = '화살표 꺼짐 (클릭해 켜기)';
+          toggleArrowBtn.innerHTML = '<i data-lucide="minus" class="w-4 h-4"></i>';
+        }
+
+        if (state.showDistOnMap) {
+          toggleDistBtn.className = 'w-9 h-9 inline-flex items-center justify-center bg-blue-600 text-white border border-blue-600 rounded-xl shadow-md transition';
+          toggleDistBtn.title = '지도 거리 표시 켜짐 (클릭해 끄기)';
+          toggleDistBtn.innerHTML = '<i data-lucide="ruler" class="w-4 h-4"></i>';
+        } else {
+          toggleDistBtn.className = 'w-9 h-9 inline-flex items-center justify-center bg-white hover:bg-slate-50 text-slate-600 border border-slate-200 rounded-xl shadow-md transition';
+          toggleDistBtn.title = '지도 거리 표시';
+          toggleDistBtn.innerHTML = '<i data-lucide="ruler" class="w-4 h-4"></i>';
+        }
+
+        if (state.mapStyle === 'street') {
+          toggleStyleBtn.className = 'w-9 h-9 inline-flex items-center justify-center bg-white hover:bg-slate-50 text-slate-600 border border-slate-200 rounded-xl shadow-md transition';
+          toggleStyleBtn.title = '지형 지도로 전환';
+          toggleStyleBtn.innerHTML = '<i data-lucide="layers" class="w-4 h-4"></i>';
+        } else {
+          toggleStyleBtn.className = 'w-9 h-9 inline-flex items-center justify-center bg-blue-600 text-white border border-blue-600 rounded-xl shadow-md transition';
+          toggleStyleBtn.title = '한글 일반 지도로 전환';
+          toggleStyleBtn.innerHTML = '<i data-lucide="map" class="w-4 h-4"></i>';
+        }
+      }
+
+      function renderPlacesList() {
+        const day = getActiveDay();
+        const places = day ? day.places : [];
+        placesListContainer.innerHTML = '';
+
+        if (places.length === 0) {
+          placesListContainer.innerHTML = `
+            <div class="text-center py-10 px-4">
+              <div class="w-12 h-12 rounded-2xl bg-blue-50 text-blue-600 flex items-center justify-center mx-auto mb-3">
+                <i data-lucide="map-pin-plus" class="w-6 h-6"></i>
+              </div>
+              <p class="text-sm font-semibold text-slate-800">아직 등록된 장소가 없어요</p>
+              <p class="text-xs text-slate-500 mt-1 leading-relaxed">아래 <strong>장소 추가</strong>로 검색하거나,<br/><strong>지도 찍기</strong>를 눌러 지도에 바로 핀을 꽂아보세요.</p>
+            </div>
+          `;
+          if (window.lucide) lucide.createIcons();
+          return;
+        }
+
+        const routePlaces = places.filter((p) => !p.excludeFromRoute);
+        const candidatePlaces = places.filter((p) => p.excludeFromRoute);
+
+        routePlaces.forEach((place, idx) => {
+          const cat = CATEGORIES[place.category] || CATEGORIES.attraction;
+          const isSelected = selectedPlaceId === place.id;
+          const gmapsUrl = place.mapUrl || `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(place.lat + ',' + place.lng)}`;
+
+          const row = document.createElement('div');
+          row.className = 'relative';
+
+          const card = document.createElement('div');
+          card.draggable = true;
+          card.dataset.index = String(idx);
+          card.className = `place-card flex items-start gap-3 p-3 rounded-2xl bg-white border transition cursor-pointer ${
+            isSelected ? 'border-blue-500 ring-2 ring-blue-100 shadow-sm' : 'border-slate-200/90 hover:border-slate-300 shadow-xs'
+          }`;
+
+          card.innerHTML = `
+            <div class="flex flex-col items-center shrink-0 pt-0.5">
+              <span class="w-6 h-6 rounded-full text-white text-xs font-bold flex items-center justify-center shadow-xs" style="background-color:${cat.color};">${idx + 1}</span>
+            </div>
+            <div class="flex-1 min-w-0">
+              <div class="flex items-start justify-between gap-2">
+                <div class="min-w-0">
+                  <h3 class="text-sm font-bold text-slate-900 truncate">${escapeHtml(place.name)}</h3>
+                  <span class="inline-block mt-0.5 text-[11px] font-medium px-1.5 py-0.5 rounded-md ${cat.badgeBg}">${escapeHtml(cat.label)}</span>
+                </div>
+                <div class="flex items-center gap-0.5 shrink-0">
+                  <button type="button" data-action="up" data-idx="${idx}" ${idx === 0 ? 'disabled' : ''} class="p-1 text-slate-400 hover:text-blue-600 disabled:opacity-25 rounded-md" title="위로 이동">
+                    <i data-lucide="chevron-up" class="w-4 h-4"></i>
+                  </button>
+                  <button type="button" data-action="down" data-idx="${idx}" ${idx === routePlaces.length - 1 ? 'disabled' : ''} class="p-1 text-slate-400 hover:text-blue-600 disabled:opacity-25 rounded-md" title="아래로 이동">
+                    <i data-lucide="chevron-down" class="w-4 h-4"></i>
+                  </button>
+                  <button type="button" data-action="edit" data-id="${place.id}" class="p-1 text-slate-400 hover:text-slate-700 rounded-md" title="수정">
+                    <i data-lucide="pencil" class="w-3.5 h-3.5"></i>
+                  </button>
+                  <button type="button" data-action="delete" data-id="${place.id}" class="p-1 text-slate-400 hover:text-red-600 rounded-md" title="삭제">
+                    <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                  </button>
+                </div>
+              </div>
+              ${place.memo ? `<p class="mt-1.5 text-xs text-slate-600 flex items-center gap-1"><i data-lucide="align-left" class="w-3 h-3 text-slate-400 shrink-0"></i><span class="truncate">${escapeHtml(place.memo)}</span></p>` : ''}
+              <div class="mt-2 flex items-center justify-between text-[11px] text-slate-400">
+                <span>${place.lat.toFixed(4)}, ${place.lng.toFixed(4)}</span>
+                <a href="${gmapsUrl}" target="_blank" rel="noopener noreferrer" data-action="gmaps" class="text-blue-600 hover:underline font-medium inline-flex items-center gap-0.5">구글지도 ↗</a>
+              </div>
+            </div>
+          `;
+
+          // Card click focuses marker
+          card.addEventListener('click', (e) => {
+            if (e.target.closest('button') || e.target.closest('a')) return;
+            selectedPlaceId = place.id;
+            renderPlacesList();
+            renderMap(false);
+            if (map && markerById[place.id]) {
+              map.flyTo([place.lat, place.lng], Math.max(map.getZoom(), 14), { duration: 0.5 });
+              markerById[place.id].openPopup();
+            }
+          });
+
+          // Action buttons inside card
+          card.querySelectorAll('button[data-action]').forEach((btn) => {
+            btn.addEventListener('click', (e) => {
+              e.stopPropagation();
+              const action = btn.dataset.action;
+              if (action === 'up') movePlace(idx, idx - 1);
+              else if (action === 'down') movePlace(idx, idx + 1);
+              else if (action === 'edit') openEditModal(place.id);
+              else if (action === 'delete') deletePlace(place.id);
+            });
+          });
+
+          // Drag and drop reordering
+          card.addEventListener('dragstart', () => {
+            draggedIndex = idx;
+            card.classList.add('dragging');
+          });
+          card.addEventListener('dragend', () => {
+            draggedIndex = null;
+            card.classList.remove('dragging');
+            placesListContainer.querySelectorAll('.drag-over').forEach((el) => el.classList.remove('drag-over'));
+          });
+          card.addEventListener('dragover', (e) => {
+            e.preventDefault();
+            if (draggedIndex !== null && draggedIndex !== idx) {
+              card.classList.add('drag-over');
+            }
+          });
+          card.addEventListener('dragleave', () => {
+            card.classList.remove('drag-over');
+          });
+          card.addEventListener('drop', (e) => {
+            e.preventDefault();
+            card.classList.remove('drag-over');
+            if (draggedIndex !== null && draggedIndex !== idx) {
+              movePlace(draggedIndex, idx);
+            }
+          });
+
+          row.appendChild(card);
+
+          // Distance pill connector between stops
+          if (idx < routePlaces.length - 1) {
+            const nextPlace = routePlaces[idx + 1];
+            const distMeters = haversineMeters(place.lat, place.lng, nextPlace.lat, nextPlace.lng);
+            const connector = document.createElement('div');
+            connector.className = 'flex items-center gap-2 pl-3 py-1';
+            connector.innerHTML = `
+              <div class="w-0.5 h-5 bg-slate-300 ml-2.5"></div>
+              <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white border border-slate-200 text-[11px] font-semibold text-slate-600 shadow-2xs">
+                <span>↓</span>
+                <span>${formatDistance(distMeters)}</span>
+              </span>
+            `;
+            row.appendChild(connector);
+          }
+
+          placesListContainer.appendChild(row);
+        });
+
+        // Candidate restaurant pins section (no route arrows)
+        if (candidatePlaces.length > 0) {
+          const sectionHeader = document.createElement('div');
+          sectionHeader.className = 'pt-3 pb-1.5 flex items-center justify-between';
+          sectionHeader.innerHTML = `
+            <span class="text-xs font-bold text-orange-700 flex items-center gap-1.5">
+              <span>🍽️</span>
+              <span>주변 추천 맛집 후보 (${candidatePlaces.length}곳)</span>
+            </span>
+            <span class="text-[11px] text-slate-400">화살표 보류</span>
+          `;
+          placesListContainer.appendChild(sectionHeader);
+
+          candidatePlaces.forEach((place) => {
+            const isSelected = selectedPlaceId === place.id;
+            const emojiChar = place.emoji || '🍽️';
+            const gmapsUrl = place.mapUrl || `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(place.lat + ',' + place.lng)}`;
+
+            const card = document.createElement('div');
+            card.className = `place-card flex items-start gap-3 p-3 rounded-2xl bg-orange-50/40 border transition cursor-pointer mb-2 ${
+              isSelected ? 'border-orange-500 ring-2 ring-orange-100 shadow-sm' : 'border-orange-200/80 hover:border-orange-300 shadow-xs'
+            }`;
+
+            card.innerHTML = `
+              <div class="flex flex-col items-center shrink-0 pt-0.5">
+                <span class="w-6 h-6 rounded-full bg-white border border-orange-400 text-xs flex items-center justify-center shadow-xs">${emojiChar}</span>
+              </div>
+              <div class="flex-1 min-w-0">
+                <div class="flex items-start justify-between gap-2">
+                  <div class="min-w-0">
+                    <h3 class="text-sm font-bold text-slate-900 truncate">${escapeHtml(place.name)}</h3>
+                    <span class="inline-block mt-0.5 text-[11px] font-medium px-1.5 py-0.5 rounded-md bg-orange-100 text-orange-700">맛집 후보</span>
+                  </div>
+                  <div class="flex items-center gap-1 shrink-0">
+                    <button type="button" data-action="include" data-id="${place.id}" class="px-2 py-1 text-[11px] font-semibold bg-white text-orange-700 border border-orange-200 hover:bg-orange-100 rounded-lg transition" title="화살표 동선에 포함">동선 포함</button>
+                    <button type="button" data-action="delete" data-id="${place.id}" class="p-1 text-slate-400 hover:text-red-600 rounded-md" title="삭제">
+                      <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                    </button>
+                  </div>
+                </div>
+                ${place.memo ? `<p class="mt-1.5 text-xs text-slate-600 leading-relaxed">${escapeHtml(place.memo)}</p>` : ''}
+                <div class="mt-2 flex items-center justify-between text-[11px] text-slate-400">
+                  <span>${place.lat.toFixed(4)}, ${place.lng.toFixed(4)}</span>
+                  <a href="${gmapsUrl}" target="_blank" rel="noopener noreferrer" data-action="gmaps" class="text-blue-600 hover:underline font-medium inline-flex items-center gap-0.5">구글지도 ↗</a>
+                </div>
+              </div>
+            `;
+
+            card.addEventListener('click', (e) => {
+              if (e.target.closest('button') || e.target.closest('a')) return;
+              selectedPlaceId = place.id;
+              renderPlacesList();
+              renderMap(false);
+              if (map && markerById[place.id]) {
+                map.flyTo([place.lat, place.lng], Math.max(map.getZoom(), 14), { duration: 0.5 });
+                markerById[place.id].openPopup();
+              }
+            });
+
+            card.querySelectorAll('button[data-action]').forEach((btn) => {
+              btn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                const action = btn.dataset.action;
+                if (action === 'include') includeCandidateInRoute(place.id);
+                else if (action === 'delete') deletePlace(place.id);
+              });
+            });
+
+            placesListContainer.appendChild(card);
+          });
+        }
+
+        if (window.lucide) lucide.createIcons();
+      }
+
+      function includeCandidateInRoute(placeId) {
+        const day = getActiveDay();
+        if (!day) return;
+        const target = day.places.find((p) => p.id === placeId);
+        if (!target) return;
+        target.excludeFromRoute = false;
+        saveState();
+        renderAll(false);
+        showToast(`'${target.name}'을(를) 화살표 동선에 포함했습니다.`);
+      }
+
+      function movePlace(fromIdx, toIdx) {
+        const day = getActiveDay();
+        if (!day) return;
+        const routePlaces = day.places.filter((p) => !p.excludeFromRoute);
+        const candidatePlaces = day.places.filter((p) => p.excludeFromRoute);
+        if (toIdx < 0 || toIdx >= routePlaces.length) return;
+        const [moved] = routePlaces.splice(fromIdx, 1);
+        routePlaces.splice(toIdx, 0, moved);
+        day.places = [...routePlaces, ...candidatePlaces];
+        saveState();
+        renderAll(false);
+        showToast('이동 순서가 변경되었습니다.');
+      }
+
+      function deletePlace(placeId) {
+        const day = getActiveDay();
+        if (!day) return;
+        day.places = day.places.filter((p) => p.id !== placeId);
+        if (selectedPlaceId === placeId) selectedPlaceId = null;
+        saveState();
+        renderAll(false);
+        showToast('장소가 삭제되었습니다.');
+      }
+
+      function openAddModal(presetCoords) {
+        editingPlaceId = null;
+        placeModalTitle.textContent = `${getActiveDay().label}에 장소 추가`;
+        searchSection.classList.remove('hidden');
+        placeSearchInput.value = '';
+        searchResultsList.innerHTML = '';
+        searchResultsList.classList.add('hidden');
+        searchStatusText.textContent = '검색 결과를 클릭하면 위치 좌표가 자동 입력됩니다. (직접 지도를 클릭해서 찍을 수도 있어요)';
+        placeNameInput.value = '';
+        placeCategorySelect.value = 'attraction';
+        placeMemoInput.value = '';
+        if (presetCoords) {
+          placeLatInput.value = presetCoords.lat;
+          placeLngInput.value = presetCoords.lng;
+          searchStatusText.textContent = '지도에서 선택한 좌표가 입력되었습니다. 장소 이름만 적어 저장하세요!';
+        } else {
+          const center = map ? map.getCenter() : { lat: 24.162, lng: 120.647 };
+          placeLatInput.value = Number(center.lat.toFixed(6));
+          placeLngInput.value = Number(center.lng.toFixed(6));
+        }
+        placeModal.classList.remove('hidden');
+        if (presetCoords) placeNameInput.focus();
+        else placeSearchInput.focus();
+      }
+
+      function openEditModal(placeId) {
+        const day = getActiveDay();
+        const place = day ? day.places.find((p) => p.id === placeId) : null;
+        if (!place) return;
+        editingPlaceId = place.id;
+        placeModalTitle.textContent = '장소 정보 수정';
+        searchSection.classList.add('hidden');
+        placeNameInput.value = place.name;
+        placeCategorySelect.value = place.category || 'attraction';
+        placeMemoInput.value = place.memo || '';
+        placeLatInput.value = place.lat;
+        placeLngInput.value = place.lng;
+        placeModal.classList.remove('hidden');
+        placeNameInput.focus();
+      }
+
+      function closePlaceModal() {
+        placeModal.classList.add('hidden');
+        editingPlaceId = null;
+      }
+
+      async function searchPlacesByName() {
+        const q = placeSearchInput.value.trim();
+        if (!q) return;
+        searchStatusText.textContent = '장소를 검색하는 중...';
+        searchResultsList.classList.add('hidden');
+        searchResultsList.innerHTML = '';
+
+        try {
+          const center = map ? map.getCenter() : { lat: 24.162, lng: 120.647 };
+          const url = `https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&limit=5&lat=${center.lat.toFixed(3)}&lon=${center.lng.toFixed(3)}`;
+          const res = await fetch(url);
+          if (!res.ok) throw new Error('HTTP ' + res.status);
+          const data = await res.json();
+          const features = Array.isArray(data.features) ? data.features : [];
+
+          if (features.length === 0) {
+            searchStatusText.textContent = '검색 결과가 없습니다. 영문 이름이나 주소로 검색하거나 "지도에서 찍기"를 이용해 보세요.';
+            return;
+          }
+
+          searchStatusText.textContent = `검색 결과 ${features.length}건 — 원하는 장소를 클릭하세요.`;
+          features.forEach((feat) => {
+            const props = feat.properties || {};
+            const coords = (feat.geometry && feat.geometry.coordinates) || [];
+            if (coords.length < 2) return;
+            const lng = Number(coords[0]);
+            const lat = Number(coords[1]);
+            const name = props.name || props.street || q;
+            const sub = [props.city, props.state, props.country].filter(Boolean).join(', ');
+
+            const itemBtn = document.createElement('button');
+            itemBtn.type = 'button';
+            itemBtn.className = 'w-full text-left px-3 py-2 hover:bg-blue-50 transition flex items-start justify-between gap-2';
+            itemBtn.innerHTML = `
+              <div class="min-w-0">
+                <div class="text-xs font-semibold text-slate-900 truncate">${escapeHtml(name)}</div>
+                <div class="text-[11px] text-slate-500 truncate">${escapeHtml(sub || `${lat.toFixed(4)}, ${lng.toFixed(4)}`)}</div>
+              </div>
+              <span class="text-[11px] text-blue-600 font-semibold shrink-0">선택</span>
+            `;
+            itemBtn.addEventListener('click', () => {
+              placeNameInput.value = name;
+              placeLatInput.value = Number(lat.toFixed(6));
+              placeLngInput.value = Number(lng.toFixed(6));
+              searchResultsList.classList.add('hidden');
+              searchStatusText.textContent = `"${name}" 좌표가 적용되었습니다.`;
+              placeMemoInput.focus();
+            });
+            searchResultsList.appendChild(itemBtn);
+          });
+          searchResultsList.classList.remove('hidden');
+        } catch (err) {
+          searchStatusText.textContent = '검색 서버 연결에 실패했습니다. 창을 닫고 "지도에서 찍기"로 위치를 바로 클릭해 등록할 수 있어요.';
+        }
+      }
+
+      function openConfirmModal(title, message, onConfirm) {
+        confirmModalTitle.textContent = title;
+        confirmModalMessage.textContent = message;
+        pendingConfirmCallback = onConfirm;
+        confirmModal.classList.remove('hidden');
+      }
+
+      function closeConfirmModal() {
+        confirmModal.classList.add('hidden');
+        pendingConfirmCallback = null;
+      }
+
+      function renderAll(shouldFitBounds) {
+        renderTripSelector();
+        renderHeaderAndSummary();
+        renderDayTabs();
+        renderMapControlStates();
+        renderPlacesList();
+        renderMap(shouldFitBounds);
+        if (window.lucide) lucide.createIcons();
+      }
+
+      // Event Listeners
+      tripSelector.addEventListener('change', () => {
+        state.activeTripId = tripSelector.value;
+        selectedPlaceId = null;
+        saveState();
+        renderAll(true);
+      });
+
+      newTripBtn.addEventListener('click', () => {
+        const newTrip = {
+          id: 'trip-' + Date.now(),
+          title: '✈️ 새 여행 ' + (state.trips.length + 1),
+          subtitle: 'API 키 없이 바로 쓰는 날짜별 동선 지도',
+          defaultCenter: [37.5665, 126.978],
+          flights: [],
+          activeDayId: 'day-new-1',
+          days: [
+            { id: 'day-new-1', label: 'Day 1', places: [] }
+          ]
+        };
+        state.trips.push(newTrip);
+        state.activeTripId = newTrip.id;
+        selectedPlaceId = null;
+        saveState();
+        renderAll(true);
+        showToast('새 여행 일정이 추가되었습니다.');
+      });
+
+      pickOnMapBtn.addEventListener('click', () => setPickMode(!pickMode));
+      quickPickBtn.addEventListener('click', () => {
+        setPickMode(true);
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      });
+      cancelPickBtn.addEventListener('click', () => setPickMode(false));
+
+      fitBoundsBtn.addEventListener('click', () => renderMap(true));
+
+      toggleArrowBtn.addEventListener('click', () => {
+        state.showArrows = !state.showArrows;
+        saveState();
+        renderMapControlStates();
+        renderMap(false);
+        if (window.lucide) lucide.createIcons();
+      });
+
+      toggleDistBtn.addEventListener('click', () => {
+        state.showDistOnMap = !state.showDistOnMap;
+        saveState();
+        renderMapControlStates();
+        renderMap(false);
+        if (window.lucide) lucide.createIcons();
+      });
+
+      toggleStyleBtn.addEventListener('click', () => {
+        state.mapStyle = state.mapStyle === 'street' ? 'topo' : 'street';
+        saveState();
+        setTileLayer(state.mapStyle);
+        renderMapControlStates();
+        if (window.lucide) lucide.createIcons();
+      });
+
+      openAddModalBtn.addEventListener('click', () => openAddModal(null));
+      closePlaceModalBtn.addEventListener('click', closePlaceModal);
+      cancelPlaceModalBtn.addEventListener('click', closePlaceModal);
+
+      searchPlaceBtn.addEventListener('click', searchPlacesByName);
+      placeSearchInput.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          searchPlacesByName();
+        }
+      });
+
+      placeForm.addEventListener('submit', (e) => {
+        e.preventDefault();
+        const name = placeNameInput.value.trim();
+        const category = placeCategorySelect.value;
+        const memo = placeMemoInput.value.trim();
+        const lat = parseFloat(placeLatInput.value);
+        const lng = parseFloat(placeLngInput.value);
+
+        if (!name || !Number.isFinite(lat) || !Number.isFinite(lng)) {
+          showToast('장소 이름과 올바른 좌표를 입력해 주세요.');
+          return;
+        }
+
+        const day = getActiveDay();
+        if (!day) return;
+
+        if (editingPlaceId) {
+          const target = day.places.find((p) => p.id === editingPlaceId);
+          if (target) {
+            target.name = name;
+            target.category = category;
+            target.memo = memo;
+            target.lat = lat;
+            target.lng = lng;
+          }
+          showToast('장소 정보가 수정되었습니다.');
+        } else {
+          const newPlace = {
+            id: 'p-' + Date.now(),
+            name,
+            category,
+            memo,
+            lat,
+            lng
+          };
+          day.places.push(newPlace);
+          selectedPlaceId = newPlace.id;
+          showToast(`"${name}" 핀이 추가되었습니다.`);
+        }
+
+        saveState();
+        closePlaceModal();
+        renderAll(true);
+      });
+
+      deleteDayBtn.addEventListener('click', () => {
+        const trip = getActiveTrip();
+        if (!trip || trip.days.length <= 1) return;
+        const day = getActiveDay();
+        openConfirmModal(
+          `${day.label} 삭제`,
+          `${day.label}에 등록된 장소 ${day.places.length}곳이 모두 삭제됩니다. 계속할까요?`,
+          () => {
+            trip.days = trip.days.filter((d) => d.id !== day.id);
+            trip.activeDayId = trip.days[0].id;
+            selectedPlaceId = null;
+            saveState();
+            renderAll(true);
+            showToast('해당 날짜 일정이 삭제되었습니다.');
+          }
+        );
+      });
+
+      editTitleBtn.addEventListener('click', () => {
+        const trip = getActiveTrip();
+        tripTitleInput.value = trip ? trip.title : '';
+        titleModal.classList.remove('hidden');
+        tripTitleInput.focus();
+      });
+      cancelTitleModalBtn.addEventListener('click', () => titleModal.classList.add('hidden'));
+      titleForm.addEventListener('submit', (e) => {
+        e.preventDefault();
+        const trip = getActiveTrip();
+        const val = tripTitleInput.value.trim();
+        if (trip && val) {
+          trip.title = val;
+          saveState();
+          renderTripSelector();
+          renderHeaderAndSummary();
+          showToast('여행 제목이 변경되었습니다.');
+        }
+        titleModal.classList.add('hidden');
+      });
+
+      confirmCancelBtn.addEventListener('click', closeConfirmModal);
+      confirmOkBtn.addEventListener('click', () => {
+        if (typeof pendingConfirmCallback === 'function') {
+          pendingConfirmCallback();
+        }
+        closeConfirmModal();
+      });
+
+      exportBtn.addEventListener('click', () => {
+        const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = 'travel-route-plan.json';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        URL.revokeObjectURL(url);
+        showToast('여행 일정 JSON 파일이 저장되었습니다.');
+      });
+
+      importInput.addEventListener('change', (e) => {
+        const file = e.target.files && e.target.files[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = () => {
+          try {
+            const parsed = JSON.parse(String(reader.result));
+            if (parsed && Array.isArray(parsed.trips) && parsed.trips.length > 0) {
+              state = parsed;
+              if (!state.activeTripId) state.activeTripId = state.trips[0].id;
+            } else if (parsed && Array.isArray(parsed.days) && parsed.days.length > 0) {
+              const importedTrip = {
+                id: 'trip-' + Date.now(),
+                title: parsed.tripTitle || '불러온 여행',
+                subtitle: 'JSON에서 불러온 일정',
+                defaultCenter: [37.5665, 126.978],
+                flights: [],
+                activeDayId: parsed.activeDayId || parsed.days[0].id,
+                days: parsed.days
+              };
+              state.trips.push(importedTrip);
+              state.activeTripId = importedTrip.id;
+            } else {
+              throw new Error('Invalid format');
+            }
+            saveState();
+            renderAll(true);
+            showToast('백업 일정을 불러왔습니다.');
+          } catch (err) {
+            showToast('올바른 여행 일정 JSON 파일이 아닙니다.');
+          }
+          importInput.value = '';
+        };
+        reader.readAsText(file);
+      });
+
+      resetBtn.addEventListener('click', () => {
+        openConfirmModal(
+          '기본 일정으로 초기화',
+          '타이중(12.24~12.28) 및 파리 기본 일정으로 초기화됩니다. 계속할까요?',
+          () => {
+            state = getDefaultState();
+            selectedPlaceId = null;
+            saveState();
+            setTileLayer(state.mapStyle);
+            renderAll(true);
+            showToast('기본 일정으로 초기화되었습니다.');
+          }
+        );
+      });
+
+      // ---- App install (PWA) ----
+      const installAppBtn = document.getElementById('installAppBtn');
+      const installModal = document.getElementById('installModal');
+      const installSteps = document.getElementById('installSteps');
+      const installModalCloseBtn = document.getElementById('installModalCloseBtn');
+      let deferredInstallPrompt = null;
+
+      const ua = navigator.userAgent;
+      const isIOS = /iPhone|iPad|iPod/i.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+      const isDesktopSafari = !isIOS && /Safari/i.test(ua) && !/Chrome|Chromium|CriOS|FxiOS|Edg|OPR|Firefox/i.test(ua);
+
+      function isRunningAsApp() {
+        return window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
+      }
+
+      function setInstallBtnVisible(visible) {
+        installAppBtn.classList.toggle('hidden', !visible);
+        installAppBtn.classList.toggle('inline-flex', visible);
+      }
+
+      function openInstallGuide() {
+        const steps = isIOS
+          ? [
+              'Safari 하단(또는 상단)의 <strong>공유 버튼</strong> <span class="inline-block px-1 rounded bg-slate-100">□↑</span>을 누르세요.',
+              '목록에서 <strong>홈 화면에 추가</strong>를 고르세요.',
+              '오른쪽 위 <strong>추가</strong>를 누르면 홈 화면에 아이콘이 생깁니다.'
+            ]
+          : [
+              'Safari 메뉴 막대에서 <strong>파일</strong>을 여세요.',
+              '<strong>Dock에 추가…</strong>를 고르세요.',
+              '<strong>추가</strong>를 누르면 Dock과 응용 프로그램 폴더에 앱이 생깁니다.'
+            ];
+        installSteps.innerHTML = steps.map((s) => `<li>${s}</li>`).join('');
+        installModal.classList.remove('hidden');
+      }
+
+      installAppBtn.addEventListener('click', async () => {
+        if (deferredInstallPrompt) {
+          deferredInstallPrompt.prompt();
+          const choice = await deferredInstallPrompt.userChoice;
+          deferredInstallPrompt = null;
+          if (choice && choice.outcome === 'accepted') setInstallBtnVisible(false);
+          return;
+        }
+        openInstallGuide();
+      });
+      installModalCloseBtn.addEventListener('click', () => installModal.classList.add('hidden'));
+
+      // Chrome · Edge (Android, Windows, Mac): browser offers a real install prompt
+      window.addEventListener('beforeinstallprompt', (e) => {
+        e.preventDefault();
+        deferredInstallPrompt = e;
+        if (!isRunningAsApp()) setInstallBtnVisible(true);
+      });
+      window.addEventListener('appinstalled', () => {
+        deferredInstallPrompt = null;
+        setInstallBtnVisible(false);
+        showToast('앱이 설치되었습니다. 홈 화면·바탕화면의 아이콘으로 열 수 있어요.');
+      });
+
+      // iPhone · iPad · Mac Safari: no prompt event, so show manual steps instead
+      if (!isRunningAsApp() && (isIOS || isDesktopSafari)) {
+        setInstallBtnVisible(true);
+      }
+
+      if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
+        window.addEventListener('load', () => {
+          navigator.serviceWorker.register('sw.js').catch(() => {
+            // Offline caching unavailable; app still works online
+          });
+        });
+      }
+
+      // Boot
+      window.addEventListener('load', () => {
+        initMap();
+        renderAll(true);
+        setTimeout(() => {
+          if (map) {
+            map.invalidateSize();
+            renderMap(true);
+          }
+        }, 250);
+      });
+    })();
+  </script>
+</body>
+</html>
