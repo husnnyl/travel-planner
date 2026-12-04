@@ -104,12 +104,33 @@
       box-shadow: 0 2px 6px rgba(15, 23, 42, 0.12);
       pointer-events: none;
     }
-    .place-card.dragging {
-      opacity: 0.45;
-      border-color: #3b82f6;
+    /* 장소 순서 바꾸기 (손잡이를 끌어서 놓기) */
+    .drag-handle {
+      touch-action: none;
+      cursor: grab;
+      -webkit-user-select: none;
+      user-select: none;
+      -webkit-touch-callout: none;
     }
-    .place-card.drag-over {
-      border-top: 2px solid #2563eb;
+    .route-row.reorder-shift {
+      transition: transform 0.18s ease;
+    }
+    .route-row.reorder-active {
+      z-index: 30;
+    }
+    .route-row.reorder-active .place-card {
+      border-color: #3b82f6;
+      box-shadow: 0 14px 30px rgba(15, 23, 42, 0.2);
+      transform: scale(1.02);
+    }
+    .route-row.reorder-active > :not(.place-card) {
+      visibility: hidden;
+    }
+    html.reordering,
+    html.reordering * {
+      cursor: grabbing !important;
+      -webkit-user-select: none !important;
+      user-select: none !important;
     }
     .hide-scrollbar::-webkit-scrollbar {
       display: none;
@@ -377,6 +398,31 @@
         <div class="flex justify-end gap-2">
           <button id="cancelTitleModalBtn" type="button" class="px-3.5 py-2 text-xs font-semibold text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-xl">취소</button>
           <button type="submit" class="px-4 py-2 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-xl">적용</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Move Place Modal -->
+  <div id="moveModal" class="hidden fixed inset-0 z-[1000] bg-slate-900/50 flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-2xl w-full max-w-sm border border-slate-200 p-5 space-y-4">
+      <div class="min-w-0">
+        <h3 class="text-base font-bold text-slate-900">장소 옮기기</h3>
+        <p id="movePlaceName" class="text-xs text-slate-500 mt-0.5 truncate"></p>
+      </div>
+      <form id="moveForm" class="space-y-3">
+        <div class="space-y-1">
+          <label for="moveDaySelect" class="block text-xs font-semibold text-slate-700">옮길 날</label>
+          <select id="moveDaySelect" class="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500"></select>
+        </div>
+        <div id="movePosField" class="space-y-1">
+          <label for="movePosSelect" class="block text-xs font-semibold text-slate-700">넣을 위치</label>
+          <select id="movePosSelect" class="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500"></select>
+        </div>
+        <p id="moveHint" class="hidden text-[11px] text-slate-500"></p>
+        <div class="flex justify-end gap-2">
+          <button id="cancelMoveBtn" type="button" class="px-3.5 py-2 text-xs font-semibold text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-xl">취소</button>
+          <button type="submit" class="px-4 py-2 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-xl">옮기기</button>
         </div>
       </form>
     </div>
@@ -1087,8 +1133,10 @@
       let editingPlaceId = null;
       let selectedPlaceId = null;
       let pendingConfirmCallback = null;
-      let draggedIndex = null;
       let toastTimer = null;
+      let reorder = null;            // 끌어서 순서 바꾸는 중인 상태
+      let suppressCardClick = false; // 끌기를 마친 직후의 click 은 카드 선택으로 치지 않는다
+      let movingPlaceId = null;      // '다른 날로' 창에서 옮기는 장소
 
       // Leaflet objects
       let map = null;
@@ -1176,6 +1224,15 @@
       const confirmModalMessage = document.getElementById('confirmModalMessage');
       const confirmCancelBtn = document.getElementById('confirmCancelBtn');
       const confirmOkBtn = document.getElementById('confirmOkBtn');
+
+      const moveModal = document.getElementById('moveModal');
+      const moveForm = document.getElementById('moveForm');
+      const movePlaceName = document.getElementById('movePlaceName');
+      const moveDaySelect = document.getElementById('moveDaySelect');
+      const movePosField = document.getElementById('movePosField');
+      const movePosSelect = document.getElementById('movePosSelect');
+      const moveHint = document.getElementById('moveHint');
+      const cancelMoveBtn = document.getElementById('cancelMoveBtn');
 
       const exportBtn = document.getElementById('exportBtn');
       const importInput = document.getElementById('importInput');
@@ -1435,6 +1492,21 @@
         return SheetSync.located(place)
           ? `${place.lat.toFixed(4)}, ${place.lng.toFixed(4)}`
           : '<span class="text-amber-600 font-medium">위치 없음 · 수정에서 검색해 주세요</span>';
+      }
+
+      // 장소 카드 맨 아래 줄: 좌표 · [다른 날로] · 구글지도
+      function placeFooterHtml(place, gmapsUrl) {
+        return `
+          <div class="mt-2 flex items-center justify-between gap-2 text-[11px] text-slate-400">
+            <span class="min-w-0 truncate">${coordText(place)}</span>
+            <span class="shrink-0 inline-flex items-center gap-2.5">
+              <button type="button" data-action="move" class="inline-flex items-center gap-0.5 font-medium text-slate-500 hover:text-blue-600" title="다른 날이나 다른 순서로 옮기기">
+                <i data-lucide="calendar-days" class="w-3 h-3"></i>다른 날로
+              </button>
+              <a href="${escapeHtml(gmapsUrl)}" target="_blank" rel="noopener noreferrer" data-action="gmaps" class="text-blue-600 hover:underline font-medium inline-flex items-center gap-0.5">구글지도 ↗</a>
+            </span>
+          </div>
+        `;
       }
 
       // 시작일~종료일만큼 Day가 있도록 채운다
@@ -1817,24 +1889,25 @@
           const gmapsUrl = placeMapUrl(place);
 
           const row = document.createElement('div');
-          row.className = 'relative';
+          row.className = 'route-row relative';
+          row.dataset.routeRow = String(idx);
 
           const card = document.createElement('div');
-          card.draggable = true;
-          card.dataset.index = String(idx);
           card.className = `place-card flex items-start gap-3 p-3 rounded-2xl bg-white border transition cursor-pointer ${
             isSelected ? 'border-blue-500 ring-2 ring-blue-100 shadow-sm' : 'border-slate-200/90 hover:border-slate-300 shadow-xs'
           }`;
 
           card.innerHTML = `
-            <div class="flex flex-col items-center shrink-0 pt-0.5">
-              <span class="w-6 h-6 rounded-full text-white text-xs font-bold flex items-center justify-center shadow-xs" style="background-color:${cat.color};">${idx + 1}</span>
+            <div class="drag-handle self-stretch shrink-0 flex flex-col items-center gap-1.5 -my-3 -ml-3 py-3 pl-3 pr-1 rounded-l-2xl" title="끌어서 순서 바꾸기">
+              <span class="w-6 h-6 mt-0.5 rounded-full text-white text-xs font-bold flex items-center justify-center shadow-xs" style="background-color:${cat.color};">${idx + 1}</span>
+              <i data-lucide="grip-vertical" class="w-4 h-4 text-slate-400"></i>
             </div>
             <div class="flex-1 min-w-0">
               <div class="flex items-start justify-between gap-2">
                 <div class="min-w-0">
                   <h3 class="text-sm font-bold text-slate-900 truncate">${escapeHtml(place.name)}</h3>
                   <span class="inline-block mt-0.5 text-[11px] font-medium px-1.5 py-0.5 rounded-md ${cat.badgeBg}">${escapeHtml(cat.label)}</span>
+                  ${place.category === 'food' ? `<button type="button" data-action="exclude" class="ml-1 mt-0.5 px-1.5 py-0.5 text-[11px] font-semibold bg-white text-orange-700 border border-orange-200 hover:bg-orange-50 rounded-md transition" title="화살표 동선에서 빼고 맛집 후보로 돌려놓기">맛집 후보로</button>` : ''}
                 </div>
                 <div class="flex items-center gap-0.5 shrink-0">
                   <button type="button" data-action="up" data-idx="${idx}" ${idx === 0 ? 'disabled' : ''} class="p-1 text-slate-400 hover:text-blue-600 disabled:opacity-25 rounded-md" title="위로 이동">
@@ -1852,15 +1925,13 @@
                 </div>
               </div>
               ${place.time || place.memo ? `<p class="mt-1.5 text-xs text-slate-600 flex items-center gap-1">${place.time ? `<span class="shrink-0 px-1.5 py-0.5 rounded-md bg-blue-50 text-blue-700 font-semibold">${escapeHtml(place.time)}</span>` : '<i data-lucide="align-left" class="w-3 h-3 text-slate-400 shrink-0"></i>'}<span class="truncate">${escapeHtml(place.memo || '')}</span></p>` : ''}
-              <div class="mt-2 flex items-center justify-between text-[11px] text-slate-400">
-                <span>${coordText(place)}</span>
-                <a href="${gmapsUrl}" target="_blank" rel="noopener noreferrer" data-action="gmaps" class="text-blue-600 hover:underline font-medium inline-flex items-center gap-0.5">구글지도 ↗</a>
-              </div>
+              ${placeFooterHtml(place, gmapsUrl)}
             </div>
           `;
 
           // Card click focuses marker
           card.addEventListener('click', (e) => {
+            if (suppressCardClick) return;
             if (e.target.closest('button') || e.target.closest('a')) return;
             selectedPlaceId = place.id;
             renderPlacesList();
@@ -1878,36 +1949,23 @@
               const action = btn.dataset.action;
               if (action === 'up') movePlace(idx, idx - 1);
               else if (action === 'down') movePlace(idx, idx + 1);
+              else if (action === 'move') openMoveModal(place.id);
+              else if (action === 'exclude') returnToCandidates(place.id);
               else if (action === 'edit') openEditModal(place.id);
               else if (action === 'delete') deletePlace(place.id);
             });
           });
 
-          // Drag and drop reordering
-          card.addEventListener('dragstart', () => {
-            draggedIndex = idx;
-            card.classList.add('dragging');
-          });
-          card.addEventListener('dragend', () => {
-            draggedIndex = null;
-            card.classList.remove('dragging');
-            placesListContainer.querySelectorAll('.drag-over').forEach((el) => el.classList.remove('drag-over'));
-          });
-          card.addEventListener('dragover', (e) => {
+          // 순서 바꾸기: 손잡이는 손가락·마우스 모두 바로 끌기, 마우스는 카드 아무 곳이나 끌어도 됨
+          card.querySelector('.drag-handle').addEventListener('pointerdown', (e) => {
+            if (e.button !== 0) return;
             e.preventDefault();
-            if (draggedIndex !== null && draggedIndex !== idx) {
-              card.classList.add('drag-over');
-            }
+            beginReorder(e, row, idx, 0);
           });
-          card.addEventListener('dragleave', () => {
-            card.classList.remove('drag-over');
-          });
-          card.addEventListener('drop', (e) => {
-            e.preventDefault();
-            card.classList.remove('drag-over');
-            if (draggedIndex !== null && draggedIndex !== idx) {
-              movePlace(draggedIndex, idx);
-            }
+          card.addEventListener('pointerdown', (e) => {
+            if (e.pointerType !== 'mouse' || e.button !== 0 || reorder) return;
+            if (e.target.closest('button, a, .drag-handle')) return;
+            beginReorder(e, row, idx, 6);
           });
 
           row.appendChild(card);
@@ -1977,10 +2035,7 @@
                   </div>
                 </div>
                 ${summary ? `<p class="mt-1.5 text-xs text-slate-600 leading-relaxed">${escapeHtml(summary)}</p>` : ''}
-                <div class="mt-2 flex items-center justify-between text-[11px] text-slate-400">
-                  <span>${coordText(place)}</span>
-                  <a href="${gmapsUrl}" target="_blank" rel="noopener noreferrer" data-action="gmaps" class="text-blue-600 hover:underline font-medium inline-flex items-center gap-0.5">구글지도 ↗</a>
-                </div>
+                ${placeFooterHtml(place, gmapsUrl)}
               </div>
             `;
 
@@ -2000,6 +2055,7 @@
                 e.stopPropagation();
                 const action = btn.dataset.action;
                 if (action === 'include') includeCandidateInRoute(place.id);
+                else if (action === 'move') openMoveModal(place.id);
                 else if (action === 'edit') openEditModal(place.id);
                 else if (action === 'delete') deletePlace(place.id);
               });
@@ -2028,6 +2084,26 @@
         showToast(`'${target.name}'을(를) 화살표 동선에 포함했습니다.`);
       }
 
+      // '동선 포함'을 되돌린다: 화살표 동선에서 빼고 맛집 후보 목록으로
+      function returnToCandidates(placeId) {
+        const day = getActiveDay();
+        if (!day) return;
+        const target = day.places.find((p) => p.id === placeId);
+        if (!target) return;
+        // 동선에 넣을 때 메모 앞에 합쳤던 평점(★4.5 · …)은 다시 평점 칸으로 돌려놓는다
+        const m = /^★\s*(\d+(?:\.\d+)?)\s*(?:·\s*)?/.exec(target.memo || '');
+        if (m && (target.rating === undefined || target.rating === null || target.rating === '')) {
+          target.rating = Number(m[1]);
+          target.memo = target.memo.slice(m[0].length);
+        }
+        target.excludeFromRoute = true;
+        day.places = [...day.places.filter((p) => !p.excludeFromRoute), ...day.places.filter((p) => p.excludeFromRoute)];
+        if (selectedPlaceId === placeId) selectedPlaceId = null;
+        saveState();
+        renderAll(false);
+        showToast(`'${target.name}'을(를) 맛집 후보로 돌려놓았어요.`);
+      }
+
       function movePlace(fromIdx, toIdx) {
         const day = getActiveDay();
         if (!day) return;
@@ -2041,6 +2117,187 @@
         renderAll(false);
         showToast('이동 순서가 변경되었습니다.');
       }
+
+      // ---- 끌어서 순서 바꾸기 (마우스·손가락 공용, pointer events) ----
+      function scrollParentOf(el) {
+        for (let p = el; p && p !== document.body && p !== document.documentElement; p = p.parentElement) {
+          const oy = getComputedStyle(p).overflowY;
+          if ((oy === 'auto' || oy === 'scroll') && p.scrollHeight > p.clientHeight + 1) return p;
+        }
+        return document.scrollingElement || document.documentElement;
+      }
+
+      // threshold 가 0 이면 바로 끌기 시작, 아니면 그만큼 움직였을 때 시작 (마우스로 카드를 누르기만 한 경우와 구분)
+      function beginReorder(e, row, idx, threshold) {
+        if (reorder) return;
+        const rows = [...placesListContainer.querySelectorAll('.route-row')];
+        if (rows.length < 2) return;
+        reorder = {
+          row, rows, from: idx, to: idx, pointerId: e.pointerId,
+          startX: e.clientX, startY: e.clientY, lastY: e.clientY,
+          threshold, started: false, raf: 0
+        };
+        window.addEventListener('pointermove', onReorderMove, { passive: false });
+        window.addEventListener('pointerup', onReorderEnd);
+        window.addEventListener('pointercancel', onReorderEnd);
+        if (!threshold) startReorderDrag();
+      }
+
+      function startReorderDrag() {
+        const r = reorder;
+        r.started = true;
+        r.scroller = scrollParentOf(placesListContainer);
+        r.isDocScroll = r.scroller === document.scrollingElement || r.scroller === document.documentElement;
+        r.top0 = r.scroller.scrollTop;
+        const boxes = r.rows.map((el) => el.getBoundingClientRect());
+        r.centers = boxes.map((b) => b.top + r.top0 + b.height / 2);
+        r.slot = boxes[r.from].height + 4; // 4px = 목록의 행 간격(space-y-1)
+        const header = document.querySelector('header');
+        r.viewTop = r.isDocScroll && header ? header.getBoundingClientRect().bottom : 0;
+        const sel = window.getSelection && window.getSelection();
+        if (sel) sel.removeAllRanges();
+        r.row.classList.add('reorder-active');
+        r.rows.forEach((el) => { if (el !== r.row) el.classList.add('reorder-shift'); });
+        document.documentElement.classList.add('reordering');
+        r.raf = requestAnimationFrame(reorderTick);
+      }
+
+      function onReorderMove(e) {
+        const r = reorder;
+        if (!r || e.pointerId !== r.pointerId) return;
+        r.lastY = e.clientY;
+        if (!r.started) {
+          if (Math.hypot(e.clientX - r.startX, e.clientY - r.startY) < r.threshold) return;
+          startReorderDrag();
+        }
+        e.preventDefault();
+      }
+
+      function reorderTick() {
+        const r = reorder;
+        if (!r) return;
+        // 화면 위·아래 가장자리로 끌면 목록을 스크롤한다
+        const view = r.isDocScroll ? { top: r.viewTop, bottom: window.innerHeight } : r.scroller.getBoundingClientRect();
+        const edge = 60;
+        let over = 0;
+        if (r.lastY < view.top + edge) over = r.lastY - (view.top + edge);
+        else if (r.lastY > view.bottom - edge) over = r.lastY - (view.bottom - edge);
+        if (over) r.scroller.scrollTop += Math.sign(over) * Math.min(18, Math.max(2, Math.abs(over) / 3));
+
+        const dy = r.lastY - r.startY + (r.scroller.scrollTop - r.top0);
+        r.row.style.transform = `translateY(${dy}px)`;
+        // 끄는 장소의 가운데가 다른 장소의 가운데를 넘어가면 그 자리로 간다
+        const center = r.centers[r.from] + dy;
+        let to = 0;
+        r.centers.forEach((c, i) => { if (i !== r.from && center > c) to++; });
+        if (to !== r.to) {
+          r.to = to;
+          r.rows.forEach((el, i) => {
+            if (i === r.from) return;
+            let shift = 0;
+            if (i > r.from && i <= to) shift = -r.slot;
+            else if (i < r.from && i >= to) shift = r.slot;
+            el.style.transform = shift ? `translateY(${shift}px)` : '';
+          });
+        }
+        r.raf = requestAnimationFrame(reorderTick);
+      }
+
+      function onReorderEnd(e) {
+        const r = reorder;
+        if (!r || e.pointerId !== r.pointerId) return;
+        reorder = null;
+        window.removeEventListener('pointermove', onReorderMove);
+        window.removeEventListener('pointerup', onReorderEnd);
+        window.removeEventListener('pointercancel', onReorderEnd);
+        if (!r.started) return;
+        cancelAnimationFrame(r.raf);
+        document.documentElement.classList.remove('reordering');
+        r.rows.forEach((el) => {
+          el.style.transform = '';
+          el.classList.remove('reorder-active', 'reorder-shift');
+        });
+        suppressCardClick = true;
+        setTimeout(() => { suppressCardClick = false; }, 350);
+        // 끄는 도중 시트 동기화로 목록이 새로 그려졌으면 옮기지 않는다
+        if (e.type === 'pointerup' && r.to !== r.from && r.row.isConnected) movePlace(r.from, r.to);
+      }
+
+      // ---- 다른 날(또는 다른 순서)로 옮기기 ----
+      function openMoveModal(placeId) {
+        const trip = getActiveTrip();
+        const day = getActiveDay();
+        const place = day && day.places.find((p) => p.id === placeId);
+        if (!trip || !place) return;
+        movingPlaceId = placeId;
+        movePlaceName.textContent = place.name;
+        moveDaySelect.innerHTML = trip.days
+          .map((d) => `<option value="${escapeHtml(d.id)}">${escapeHtml(dayLabelOf(trip, d))}${d.id === day.id ? ' · 지금 보는 날' : ''}</option>`)
+          .join('');
+        // 보통 다른 날로 옮기므로 다음 날(마지막 날이면 전날)을 먼저 골라 둔다
+        const i = trip.days.indexOf(day);
+        moveDaySelect.value = (trip.days[i + 1] || trip.days[i - 1] || day).id;
+        renderMovePositions();
+        moveModal.classList.remove('hidden');
+      }
+
+      function renderMovePositions() {
+        const trip = getActiveTrip();
+        const day = getActiveDay();
+        const place = day && day.places.find((p) => p.id === movingPlaceId);
+        const target = trip && trip.days.find((d) => d.id === moveDaySelect.value);
+        if (!place || !target) return;
+        if (place.excludeFromRoute) {
+          movePosField.classList.add('hidden');
+          moveHint.textContent = '맛집 후보는 옮긴 날의 맛집 후보 목록에 들어가요.';
+          moveHint.classList.remove('hidden');
+          return;
+        }
+        movePosField.classList.remove('hidden');
+        moveHint.classList.add('hidden');
+        const others = target.places.filter((p) => !p.excludeFromRoute && p.id !== place.id);
+        movePosSelect.innerHTML = [
+          '<option value="0">1번 · 맨 앞</option>',
+          ...others.map((p, k) => `<option value="${k + 1}">${k + 2}번 · ${k === others.length - 1 ? '맨 뒤 · ' : ''}${escapeHtml(p.name)} 다음</option>`)
+        ].join('');
+        // 같은 날이면 지금 자리, 다른 날이면 맨 뒤
+        const cur = target.places.filter((p) => !p.excludeFromRoute).indexOf(place);
+        movePosSelect.value = String(cur >= 0 ? cur : others.length);
+      }
+
+      function closeMoveModal() {
+        moveModal.classList.add('hidden');
+        movingPlaceId = null;
+      }
+
+      moveDaySelect.addEventListener('change', renderMovePositions);
+      cancelMoveBtn.addEventListener('click', closeMoveModal);
+      moveModal.addEventListener('click', (e) => {
+        if (e.target === moveModal) closeMoveModal();
+      });
+      moveForm.addEventListener('submit', (e) => {
+        e.preventDefault();
+        const trip = getActiveTrip();
+        const from = getActiveDay();
+        const place = from && from.places.find((p) => p.id === movingPlaceId);
+        const target = trip && trip.days.find((d) => d.id === moveDaySelect.value);
+        const pos = parseInt(movePosSelect.value, 10) || 0;
+        closeMoveModal();
+        if (!place || !target) return;
+        from.places = from.places.filter((p) => p !== place);
+        if (place.excludeFromRoute) {
+          target.places.push(place);
+        } else {
+          const route = target.places.filter((p) => !p.excludeFromRoute);
+          const candidates = target.places.filter((p) => p.excludeFromRoute);
+          route.splice(Math.min(pos, route.length), 0, place);
+          target.places = [...route, ...candidates];
+        }
+        if (target !== from && selectedPlaceId === place.id) selectedPlaceId = null;
+        saveState();
+        renderAll(false);
+        showToast(target === from ? '순서를 바꿨어요.' : `'${place.name}'을(를) ${dayLabelOf(trip, target)}로 옮겼어요.`);
+      });
 
       function deletePlace(placeId) {
         const day = getActiveDay();
