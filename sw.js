@@ -1,7 +1,7 @@
-// 여행 동선 플래너 — service worker
+// Trip Planner — service worker
 // 앱 화면과 라이브러리를 캐시해 두어, 설치 후 오프라인에서도 열리게 한다.
 // 앱을 수정해 다시 배포할 때는 VERSION 값을 올리면 사용자 기기의 캐시가 갱신된다.
-const VERSION = 'v5';
+const VERSION = 'v6';
 const APP_CACHE = `app-${VERSION}`;
 const LIB_CACHE = `lib-${VERSION}`;
 
@@ -66,10 +66,19 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // 같은 사이트의 정적 파일(아이콘·매니페스트)
+  // 같은 사이트의 파일(sheet-sync.js·아이콘·매니페스트)도 네트워크 우선:
+  // 새 index.html 이 옛 sheet-sync.js 와 섞여 뜨지 않게. 오프라인이면 캐시
   if (url.origin === self.location.origin) {
     event.respondWith(
-      caches.match(req).then((hit) => hit || fetch(req))
+      fetch(req, { cache: 'no-cache' })
+        .then((res) => {
+          if (res && res.ok) {
+            const copy = res.clone();
+            caches.open(APP_CACHE).then((c) => c.put(req, copy));
+          }
+          return res;
+        })
+        .catch(() => caches.match(req))
     );
     return;
   }

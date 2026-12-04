@@ -1,4 +1,4 @@
-// 여행 동선 플래너 ↔ 구글 시트 변환·통신
+// Trip Planner ↔ 구글 시트 변환·통신
 // 앱 데이터(trips)와 시트 탭(여행·항공편·숙소·일정·맛집)의 행을 서로 바꾼다.
 // 브라우저에서는 window.SheetSync, Node 테스트에서는 module.exports 로 쓴다.
 (function (root, factory) {
@@ -114,6 +114,29 @@
     if (p.hours) parts.push(p.hours);
     if (p.memo) parts.push(p.memo);
     return parts.join(' · ');
+  }
+
+  // foodSummary 의 반대: '동선 포함' 때 메모 한 줄로 합친 '★평점 · 식사 · 영업시간 · 메모'를 다시 칸별로 나눈다.
+  // ★평점으로 시작할 때만 나누고, 영업시간은 '11:30'처럼 시각이 든 조각(첫째나 둘째)으로 알아본다.
+  // 나눌 수 없으면 메모를 그대로 둔다 — 화면에 보이는 요약은 어느 쪽이든 같다.
+  function splitFoodSummary(p) {
+    const out = { rating: p.rating, meal: p.meal || '', hours: p.hours || '', memo: p.memo || '' };
+    const hasRating = out.rating !== undefined && out.rating !== null && out.rating !== '';
+    const m = /^★\s*(\d+(?:\.\d+)?)\s*(?:·\s*)?/.exec(out.memo);
+    if (!m || hasRating) return out;
+    out.rating = Number(m[1]);
+    let rest = out.memo.slice(m[0].length);
+    if (!out.meal && !out.hours) {
+      const parts = rest.split(' · ');
+      const hi = parts.findIndex((s) => /\d{1,2}:\d{2}/.test(s));
+      if (hi === 0 || hi === 1) {
+        if (hi === 1) out.meal = parts[0];
+        out.hours = parts[hi];
+        rest = parts.slice(hi + 1).join(' · ');
+      }
+    }
+    out.memo = rest;
+    return out;
   }
 
   // ---------- 예전 저장 형식 → 현재 형식 ----------
@@ -398,7 +421,7 @@
 
   return {
     TABS, HEADERS, FIELDS, CATEGORY_LABELS,
-    located, dayLabel, tripDayCount, categoryKey, foodSummary,
+    located, dayLabel, tripDayCount, categoryKey, foodSummary, splitFoodSummary,
     normalizeTrip, normalizeState, toRows, fromRows,
     isValidUrl, remoteRead, remoteWrite
   };

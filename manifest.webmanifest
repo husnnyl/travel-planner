@@ -1,7 +1,7 @@
 {
   "id": "./",
-  "name": "내 여행 동선 플래너",
-  "short_name": "여행 동선",
+  "name": "Trip Planner",
+  "short_name": "Trip Planner",
   "description": "날짜별 핀과 화살표 경로로 여행 동선을 짜는 지도 플래너",
   "lang": "ko",
   "start_url": "./",
