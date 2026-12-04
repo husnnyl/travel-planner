@@ -2537,11 +2537,15 @@
         if (window.lucide) lucide.createIcons();
       }
 
-      function openSheetModal() {
-        moreMenu.classList.add('hidden');
+      function resetSheetSetupView() {
         sheetUrlInput.value = '';
         sheetSetupStatus.textContent = '다른 기기에서도 같은 URL을 붙여넣으면 같은 시트에 연결돼요. URL은 다른 사람과 공유하지 마세요.';
         sheetSetupStatus.className = 'text-[11px] text-slate-500';
+      }
+
+      function openSheetModal() {
+        moreMenu.classList.add('hidden');
+        resetSheetSetupView();
         renderSyncStatus();
         sheetModal.classList.remove('hidden');
         // 복사 버튼을 눌렀을 때 바로 클립보드에 넣을 수 있게 미리 받아 둔다
@@ -2645,6 +2649,7 @@
             pushTimer = null;
             sync = { url: '', baseHash: '', syncedRows: '', lastSyncAt: 0, sheetUrl: '' };
             saveSync();
+            resetSheetSetupView();
             setSyncStatus('off');
             showToast('구글 시트 연결을 해제했어요.');
           }
