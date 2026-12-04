@@ -41,6 +41,15 @@ function doGet() {
   return respond_(readAll_());
 }
 
+/**
+ * 처음 한 번 편집기에서 이 함수를 선택해 [실행]하면 권한 허용 창이 뜹니다.
+ * 허용해야 웹 앱이 이 시트를 읽고 쓸 수 있습니다.
+ */
+function authorize() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  Logger.log('권한 확인 완료: ' + ss.getName());
+}
+
 function doPost(e) {
   const lock = LockService.getScriptLock();
   try {
