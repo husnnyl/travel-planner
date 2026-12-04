@@ -20,6 +20,7 @@
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <script src="sheet-sync.js"></script>
   <style>
     * {
       box-sizing: border-box;
@@ -129,7 +130,7 @@
 </head>
 <body class="bg-slate-50 text-slate-900">
   <!-- Header -->
-  <header class="sticky top-0 z-30 h-[57px] bg-white border-b border-slate-200 px-3 sm:px-5 flex items-center justify-between gap-2">
+  <header class="sticky top-0 z-[600] h-[57px] bg-white border-b border-slate-200 px-3 sm:px-5 flex items-center justify-between gap-2">
     <div class="flex items-center gap-2 min-w-0">
       <div class="w-8 h-8 rounded-lg bg-blue-600 text-white flex items-center justify-center shrink-0 shadow-sm">
         <i data-lucide="map-pin" class="w-4 h-4"></i>
@@ -155,19 +156,34 @@
         <i data-lucide="plus" class="w-3.5 h-3.5"></i>
         <span class="hidden sm:inline">새 여행</span>
       </button>
-      <button id="exportBtn" type="button" class="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-lg transition" title="JSON 파일로 백업">
-        <i data-lucide="download" class="w-3.5 h-3.5"></i>
-        <span class="hidden md:inline">백업</span>
+      <button id="syncBtn" type="button" class="w-[30px] h-[30px] inline-flex items-center justify-center text-slate-400 bg-slate-100 hover:bg-slate-200 rounded-lg transition" title="구글 시트 연결">
+        <i data-lucide="cloud-off" class="w-4 h-4"></i>
       </button>
-      <label for="importInput" class="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-lg transition cursor-pointer" title="JSON 파일 불러오기">
-        <i data-lucide="upload" class="w-3.5 h-3.5"></i>
-        <span class="hidden md:inline">불러오기</span>
-      </label>
-      <input id="importInput" type="file" accept=".json,application/json" class="hidden" />
-      <button id="resetBtn" type="button" class="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-slate-500 hover:text-red-600 hover:bg-red-50 rounded-lg transition" title="기본 일정으로 초기화">
-        <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i>
-        <span class="hidden md:inline">초기화</span>
-      </button>
+      <div class="relative">
+        <button id="moreMenuBtn" type="button" class="w-[30px] h-[30px] inline-flex items-center justify-center text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-lg transition" title="더보기" aria-haspopup="true" aria-expanded="false">
+          <i data-lucide="more-horizontal" class="w-4 h-4"></i>
+        </button>
+        <div id="moreMenu" class="hidden absolute right-0 top-full mt-1.5 w-48 bg-white border border-slate-200 rounded-xl shadow-lg py-1.5 z-[1200]">
+          <button id="openSheetModalBtn" type="button" class="w-full flex items-center gap-2 px-3.5 py-2 text-sm text-slate-700 hover:bg-slate-50">
+            <i data-lucide="sheet" class="w-4 h-4 text-emerald-600"></i>
+            <span>구글 시트 연결</span>
+          </button>
+          <div class="my-1 border-t border-slate-100"></div>
+          <button id="exportBtn" type="button" class="w-full flex items-center gap-2 px-3.5 py-2 text-sm text-slate-700 hover:bg-slate-50">
+            <i data-lucide="download" class="w-4 h-4 text-slate-500"></i>
+            <span>백업 (JSON 저장)</span>
+          </button>
+          <label for="importInput" class="w-full flex items-center gap-2 px-3.5 py-2 text-sm text-slate-700 hover:bg-slate-50 cursor-pointer">
+            <i data-lucide="upload" class="w-4 h-4 text-slate-500"></i>
+            <span>백업 불러오기</span>
+          </label>
+          <input id="importInput" type="file" accept=".json,application/json" class="hidden" />
+          <button id="resetBtn" type="button" class="w-full flex items-center gap-2 px-3.5 py-2 text-sm text-red-600 hover:bg-red-50">
+            <i data-lucide="rotate-ccw" class="w-4 h-4"></i>
+            <span>기본 일정으로 초기화</span>
+          </button>
+        </div>
+      </div>
     </div>
   </header>
 
@@ -218,6 +234,15 @@
       <!-- Day Tabs Bar -->
       <div class="px-4 pt-3 pb-2.5 border-b border-slate-100 bg-white">
         <div class="flex items-center gap-2 overflow-x-auto hide-scrollbar pb-1" id="dayTabsContainer"></div>
+      </div>
+
+      <!-- Trip Info: flights & lodging -->
+      <div id="tripInfoSection" class="hidden border-b border-slate-100 bg-white">
+        <button id="tripInfoToggle" type="button" class="w-full px-4 py-2 flex items-center justify-between gap-2 text-xs text-slate-600 hover:bg-slate-50 transition">
+          <span id="tripInfoSummary" class="font-semibold truncate"></span>
+          <i id="tripInfoChevron" data-lucide="chevron-down" class="w-4 h-4 text-slate-400 shrink-0"></i>
+        </button>
+        <div id="tripInfoBody" class="hidden px-4 pb-3 space-y-2"></div>
       </div>
 
       <!-- Active Day Summary Header -->
@@ -295,9 +320,15 @@
           </select>
         </div>
 
-        <div class="space-y-1.5">
-          <label for="placeMemoInput" class="block text-xs font-semibold text-slate-700">메모 (선택)</label>
-          <input id="placeMemoInput" type="text" placeholder="예: 12:00 예약 / 버블티 추천" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500" />
+        <div class="flex gap-2.5">
+          <div class="w-24 space-y-1.5 shrink-0">
+            <label for="placeTimeInput" class="block text-xs font-semibold text-slate-700">시간</label>
+            <input id="placeTimeInput" type="text" inputmode="numeric" placeholder="10:00" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500" />
+          </div>
+          <div class="flex-1 space-y-1.5">
+            <label for="placeMemoInput" class="block text-xs font-semibold text-slate-700">메모 (선택)</label>
+            <input id="placeMemoInput" type="text" placeholder="예: 예약 확인 / 버블티 추천" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500" />
+          </div>
         </div>
 
         <div class="grid grid-cols-2 gap-2.5">
@@ -322,9 +353,27 @@
   <!-- Trip Title Edit Modal -->
   <div id="titleModal" class="hidden fixed inset-0 z-[1000] bg-slate-900/50 flex items-center justify-center p-4">
     <div class="bg-white rounded-2xl shadow-2xl w-full max-w-sm border border-slate-200 p-5 space-y-4">
-      <h3 class="text-base font-bold text-slate-900">여행 제목 수정</h3>
+      <h3 class="text-base font-bold text-slate-900">여행 정보 수정</h3>
       <form id="titleForm" class="space-y-3">
-        <input id="tripTitleInput" type="text" required class="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500" placeholder="예: 🇹🇼 타이중 여행" />
+        <div class="space-y-1">
+          <label for="tripTitleInput" class="block text-xs font-semibold text-slate-700">여행 제목</label>
+          <input id="tripTitleInput" type="text" required class="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500" placeholder="예: 🇹🇼 타이중 여행" />
+        </div>
+        <div class="space-y-1">
+          <label for="tripSubtitleInput" class="block text-xs font-semibold text-slate-700">설명</label>
+          <input id="tripSubtitleInput" type="text" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500" placeholder="예: 4박 5일 · 숙소 이름" />
+        </div>
+        <div class="grid grid-cols-2 gap-2.5">
+          <div class="space-y-1">
+            <label for="tripStartInput" class="block text-xs font-semibold text-slate-700">시작일</label>
+            <input id="tripStartInput" type="date" class="w-full px-2.5 py-2 text-sm border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500" />
+          </div>
+          <div class="space-y-1">
+            <label for="tripEndInput" class="block text-xs font-semibold text-slate-700">종료일</label>
+            <input id="tripEndInput" type="date" class="w-full px-2.5 py-2 text-sm border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500" />
+          </div>
+        </div>
+        <p class="text-[11px] text-slate-500">날짜를 넣으면 기간만큼 Day가 생기고 Day 이름에 날짜가 붙어요. 항공편·숙소는 구글 시트에서 적으면 여기에 표시됩니다.</p>
         <div class="flex justify-end gap-2">
           <button id="cancelTitleModalBtn" type="button" class="px-3.5 py-2 text-xs font-semibold text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-xl">취소</button>
           <button type="submit" class="px-4 py-2 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-xl">적용</button>
@@ -341,6 +390,76 @@
       <div class="flex justify-end gap-2">
         <button id="confirmCancelBtn" type="button" class="px-3.5 py-2 text-xs font-semibold text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-xl">취소</button>
         <button id="confirmOkBtn" type="button" class="px-4 py-2 text-xs font-semibold text-white bg-red-600 hover:bg-red-700 rounded-xl">확인</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Google Sheet Connection Modal -->
+  <div id="sheetModal" class="hidden fixed inset-0 z-[1000] bg-slate-900/50 flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-2xl w-full max-w-md max-h-[90vh] overflow-y-auto border border-slate-200">
+      <div class="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
+        <h3 class="text-base font-bold text-slate-900 flex items-center gap-2">
+          <i data-lucide="sheet" class="w-4 h-4 text-emerald-600"></i>
+          <span>구글 시트 연결</span>
+        </h3>
+        <button id="closeSheetModalBtn" type="button" class="p-1.5 text-slate-400 hover:text-slate-700 rounded-lg">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+
+      <!-- Not connected -->
+      <div id="sheetSetupView" class="p-5 space-y-4">
+        <p class="text-sm text-slate-600 leading-relaxed">구글 시트에 여행·항공편·숙소·일정·맛집을 정리하고, 앱과 양쪽으로 맞춰 둘 수 있어요. 처음 한 번만 아래처럼 시트에 연결 스크립트를 설치하면 됩니다.</p>
+        <ol class="space-y-2 text-[13px] text-slate-700 list-decimal pl-5 leading-relaxed">
+          <li>연결할 구글 시트를 엽니다. (빈 시트면 앱 내용으로 채워져요)</li>
+          <li>메뉴 <strong>확장 프로그램 → Apps Script</strong>를 엽니다.</li>
+          <li>원래 있던 코드를 모두 지우고, 아래 <strong>스크립트 코드 복사</strong>로 복사한 코드를 붙여넣은 뒤 저장합니다.</li>
+          <li><strong>배포 → 새 배포</strong> → 유형 <strong>웹 앱</strong> → 실행 사용자 <strong>나</strong>, 액세스 권한 <strong>모든 사용자</strong> → 배포.</li>
+          <li>권한 확인 창이 뜨면 계정을 고르고 <strong>고급 → (프로젝트 이름)(으)로 이동 → 허용</strong>을 누릅니다.</li>
+          <li>나온 <strong>웹 앱 URL</strong>(…/exec)을 아래에 붙여넣고 연결합니다.</li>
+        </ol>
+        <button id="copyScriptBtn" type="button" class="w-full inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl transition">
+          <i data-lucide="copy" class="w-3.5 h-3.5"></i>
+          <span>스크립트 코드 복사</span>
+        </button>
+        <div class="space-y-1.5">
+          <label for="sheetUrlInput" class="block text-xs font-semibold text-slate-700">웹 앱 URL</label>
+          <input id="sheetUrlInput" type="url" autocomplete="off" spellcheck="false" placeholder="https://script.google.com/macros/s/…/exec" class="w-full px-3 py-2 text-xs border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500" />
+          <p id="sheetSetupStatus" class="text-[11px] text-slate-500">다른 기기에서도 같은 URL을 붙여넣으면 같은 시트에 연결돼요. URL은 다른 사람과 공유하지 마세요.</p>
+        </div>
+        <div class="flex justify-end">
+          <button id="connectSheetBtn" type="button" class="px-5 py-2 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-xl shadow-sm transition">연결</button>
+        </div>
+      </div>
+
+      <!-- Connected -->
+      <div id="sheetConnectedView" class="hidden p-5 space-y-4">
+        <div class="flex items-start gap-3 p-3 rounded-xl bg-emerald-50 border border-emerald-100">
+          <i id="sheetStatusIcon" data-lucide="cloud" class="w-5 h-5 text-emerald-600 shrink-0 mt-0.5"></i>
+          <div class="min-w-0">
+            <p id="sheetStatusTitle" class="text-sm font-semibold text-slate-900">연결됨</p>
+            <p id="sheetStatusDetail" class="text-xs text-slate-600 mt-0.5 break-words"></p>
+          </div>
+        </div>
+        <p class="text-xs text-slate-500 leading-relaxed">앱에서 고친 내용은 몇 초 안에 시트에 저장되고, 시트에서 고친 내용은 앱을 다시 열거나 아래 <strong>시트에서 새로고침</strong>을 누르면 들어옵니다.</p>
+        <div class="grid grid-cols-2 gap-2">
+          <a id="openSheetLink" href="#" target="_blank" rel="noopener noreferrer" class="inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-xl transition">
+            <i data-lucide="external-link" class="w-3.5 h-3.5"></i>
+            <span>시트 열기</span>
+          </a>
+          <button id="pullSheetBtn" type="button" class="inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl transition">
+            <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
+            <span>시트에서 새로고침</span>
+          </button>
+          <button id="copySheetUrlBtn" type="button" class="inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl transition">
+            <i data-lucide="copy" class="w-3.5 h-3.5"></i>
+            <span>URL 복사 (다른 기기용)</span>
+          </button>
+          <button id="disconnectSheetBtn" type="button" class="inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-red-600 hover:bg-red-50 rounded-xl transition">
+            <i data-lucide="unlink" class="w-3.5 h-3.5"></i>
+            <span>연결 해제</span>
+          </button>
+        </div>
       </div>
     </div>
   </div>
@@ -399,10 +518,15 @@
               id: 'trip-taichung',
               title: '🇹🇼 타이중·타이난·장화 여행',
               subtitle: '2026.12.24(목) - 12.28(월) · 체크인 타이중 라이라이 호텔 (4박 5일)',
+              startDate: '2026-12-24',
+              endDate: '2026-12-28',
               defaultCenter: [24.147, 120.678],
               flights: [
-                '가는편 12.24(목) 07:50 인천(ICN) T2 → 10:00 타이중(RMQ) T1 · 진에어 LJ 0185 (3시간 10분 · 15kg)',
-                '오는편 12.28(월) 18:30 타이중(RMQ) T1 → 22:15 인천(ICN) T2 · 진에어 LJ 0188 (2시간 45분 · 15kg)'
+                { type: '가는편', date: '2026-12-24', depTime: '07:50', from: '인천(ICN) T2', arrTime: '10:00', to: '타이중(RMQ) T1', flightNo: '진에어 LJ 0185', memo: '3시간 10분 · 수하물 15kg' },
+                { type: '오는편', date: '2026-12-28', depTime: '18:30', from: '타이중(RMQ) T1', arrTime: '22:15', to: '인천(ICN) T2', flightNo: '진에어 LJ 0188', memo: '2시간 45분 · 수하물 15kg' }
+              ],
+              lodgings: [
+                { name: '체크인 타이중 라이라이 호텔', checkIn: '2026-12-24 16:00', checkOut: '2026-12-28 11:00', address: '', lat: 24.1502, lng: 120.6845, mapUrl: '', memo: '무료 짐 보관' }
               ],
               activeDayId: 'tc-day-1',
               days: [
@@ -881,6 +1005,7 @@
               subtitle: 'API 키 없이 바로 쓰는 날짜별 동선 지도',
               defaultCenter: [48.862, 2.325],
               flights: [],
+              lodgings: [],
               activeDayId: 'day-1',
               days: [
                 {
@@ -1006,6 +1131,7 @@
       const searchResultsList = document.getElementById('searchResultsList');
       const placeNameInput = document.getElementById('placeNameInput');
       const placeCategorySelect = document.getElementById('placeCategorySelect');
+      const placeTimeInput = document.getElementById('placeTimeInput');
       const placeMemoInput = document.getElementById('placeMemoInput');
       const placeLatInput = document.getElementById('placeLatInput');
       const placeLngInput = document.getElementById('placeLngInput');
@@ -1014,7 +1140,36 @@
       const titleModal = document.getElementById('titleModal');
       const titleForm = document.getElementById('titleForm');
       const tripTitleInput = document.getElementById('tripTitleInput');
+      const tripSubtitleInput = document.getElementById('tripSubtitleInput');
+      const tripStartInput = document.getElementById('tripStartInput');
+      const tripEndInput = document.getElementById('tripEndInput');
       const cancelTitleModalBtn = document.getElementById('cancelTitleModalBtn');
+
+      const tripInfoSection = document.getElementById('tripInfoSection');
+      const tripInfoToggle = document.getElementById('tripInfoToggle');
+      const tripInfoSummary = document.getElementById('tripInfoSummary');
+      const tripInfoBody = document.getElementById('tripInfoBody');
+      let tripInfoOpen = false;
+
+      const syncBtn = document.getElementById('syncBtn');
+      const moreMenuBtn = document.getElementById('moreMenuBtn');
+      const moreMenu = document.getElementById('moreMenu');
+      const openSheetModalBtn = document.getElementById('openSheetModalBtn');
+      const sheetModal = document.getElementById('sheetModal');
+      const closeSheetModalBtn = document.getElementById('closeSheetModalBtn');
+      const sheetSetupView = document.getElementById('sheetSetupView');
+      const sheetConnectedView = document.getElementById('sheetConnectedView');
+      const copyScriptBtn = document.getElementById('copyScriptBtn');
+      const sheetUrlInput = document.getElementById('sheetUrlInput');
+      const sheetSetupStatus = document.getElementById('sheetSetupStatus');
+      const connectSheetBtn = document.getElementById('connectSheetBtn');
+      const sheetStatusIcon = document.getElementById('sheetStatusIcon');
+      const sheetStatusTitle = document.getElementById('sheetStatusTitle');
+      const sheetStatusDetail = document.getElementById('sheetStatusDetail');
+      const openSheetLink = document.getElementById('openSheetLink');
+      const pullSheetBtn = document.getElementById('pullSheetBtn');
+      const copySheetUrlBtn = document.getElementById('copySheetUrlBtn');
+      const disconnectSheetBtn = document.getElementById('disconnectSheetBtn');
 
       const confirmModal = document.getElementById('confirmModal');
       const confirmModalTitle = document.getElementById('confirmModalTitle');
@@ -1033,21 +1188,189 @@
           if (raw) {
             const parsed = JSON.parse(raw);
             if (parsed && Array.isArray(parsed.trips) && parsed.trips.length > 0) {
-              return parsed;
+              return SheetSync.normalizeState(parsed);
             }
           }
         } catch (err) {
           // Ignore storage errors in restricted environments
         }
-        return getDefaultState();
+        return SheetSync.normalizeState(getDefaultState());
       }
 
-      function saveState() {
+      function saveStateLocal() {
         try {
           localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
         } catch (err) {
           // Ignore storage errors
         }
+      }
+
+      function saveState() {
+        saveStateLocal();
+        schedulePush();
+      }
+
+      // ---- Google Sheet sync ----
+      const SYNC_KEY = 'travel_route_planner_sheet_v1';
+      let sync = loadSync();
+      let syncStatus = sync.url ? 'ok' : 'off';
+      let syncError = '';
+      let pushTimer = null;
+      let pushing = false;
+      let pushAgain = false;
+      let pulling = false;
+      let scriptCodeText = '';
+
+      function loadSync() {
+        try {
+          const raw = localStorage.getItem(SYNC_KEY);
+          if (raw) {
+            const parsed = JSON.parse(raw);
+            if (parsed && typeof parsed === 'object') return parsed;
+          }
+        } catch (err) {
+          // Ignore storage errors
+        }
+        return { url: '', baseHash: '', syncedRows: '', lastSyncAt: 0, sheetUrl: '' };
+      }
+
+      function saveSync() {
+        try {
+          localStorage.setItem(SYNC_KEY, JSON.stringify(sync));
+        } catch (err) {
+          // Ignore storage errors
+        }
+      }
+
+      function currentRowsJson() {
+        return JSON.stringify(SheetSync.toRows(state));
+      }
+
+      function isDirty() {
+        return !!sync.url && currentRowsJson() !== sync.syncedRows;
+      }
+
+      function setSyncStatus(status, message) {
+        syncStatus = status;
+        syncError = message || '';
+        renderSyncStatus();
+      }
+
+      function schedulePush() {
+        if (!sync.url) return;
+        if (pushTimer) clearTimeout(pushTimer);
+        if (!isDirty()) return;
+        setSyncStatus('pending');
+        pushTimer = setTimeout(() => {
+          pushTimer = null;
+          pushNow(false);
+        }, 1200);
+      }
+
+      async function pushNow(force) {
+        if (!sync.url) return;
+        if (pushing) {
+          pushAgain = true;
+          return;
+        }
+        const rows = SheetSync.toRows(state);
+        const json = JSON.stringify(rows);
+        if (!force && json === sync.syncedRows) {
+          setSyncStatus('ok');
+          return;
+        }
+        pushing = true;
+        setSyncStatus('syncing');
+        try {
+          const res = await SheetSync.remoteWrite(sync.url, rows, sync.baseHash, force);
+          if (res && res.conflict) {
+            setSyncStatus('conflict', '시트가 다른 곳에서 바뀌었어요.');
+            askConflict();
+            return;
+          }
+          if (!res || !res.ok) throw new Error((res && res.error) || '시트에 저장하지 못했습니다.');
+          sync.baseHash = res.hash;
+          sync.syncedRows = json;
+          sync.lastSyncAt = Date.now();
+          saveSync();
+          setSyncStatus('ok');
+        } catch (err) {
+          setSyncStatus('error', navigator.onLine === false ? '오프라인이에요. 연결되면 다시 저장합니다.' : String(err.message || err));
+        } finally {
+          pushing = false;
+          if (pushAgain) {
+            pushAgain = false;
+            schedulePush();
+          }
+        }
+      }
+
+      // force: 앱에서 바뀐 내용이 있어도 시트 내용으로 덮어쓴다
+      async function pullNow(opts) {
+        const options = opts || {};
+        if (!sync.url || pulling) return;
+        if (!options.force && (pushing || pushTimer)) return;
+        if (!options.force && isDirty()) {
+          pushNow(false);
+          return;
+        }
+        pulling = true;
+        setSyncStatus('syncing');
+        const startJson = currentRowsJson();
+        try {
+          const res = await SheetSync.remoteRead(sync.url);
+          if (!options.force && currentRowsJson() !== startJson) {
+            // 불러오는 사이 앱에서 고친 내용이 있으면 그쪽을 먼저 저장
+            pulling = false;
+            schedulePush();
+            return;
+          }
+          applyRemote(res, options);
+        } catch (err) {
+          setSyncStatus('error', String(err.message || err));
+        } finally {
+          pulling = false;
+        }
+      }
+
+      function applyRemote(res, options) {
+        sync.sheetUrl = res.sheetUrl || sync.sheetUrl;
+        sync.baseHash = res.hash;
+        const trips = SheetSync.fromRows(res.data || {}, state);
+        if (trips.length === 0) {
+          // 빈 시트: 앱 내용으로 채운다
+          sync.syncedRows = '';
+          saveSync();
+          pushNow(false);
+          return;
+        }
+        const beforeJson = currentRowsJson();
+        const prevTripId = state.activeTripId;
+        state.trips = trips;
+        if (!trips.some((t) => t.id === prevTripId)) state.activeTripId = trips[0].id;
+        sync.syncedRows = currentRowsJson();
+        sync.lastSyncAt = Date.now();
+        saveSync();
+        saveStateLocal();
+        setSyncStatus('ok');
+        if (beforeJson !== sync.syncedRows) {
+          selectedPlaceId = null;
+          if (map) renderAll(prevTripId !== state.activeTripId);
+          if (!options.silent) showToast('구글 시트 내용을 불러왔어요.');
+        }
+      }
+
+      function askConflict() {
+        openConfirmModal(
+          '시트와 앱이 서로 다르게 바뀌었어요',
+          '다른 기기나 구글 시트에서 고친 내용이 있어요. 어느 쪽 내용을 남길까요?',
+          () => pushNow(true),
+          {
+            okText: '앱 내용으로 시트 덮어쓰기',
+            cancelText: '시트 내용 불러오기',
+            onCancel: () => pullNow({ force: true })
+          }
+        );
       }
 
       function showToast(msg) {
@@ -1095,6 +1418,37 @@
         if (!Number.isFinite(meters) || meters <= 0) return '0m';
         if (meters < 1000) return Math.round(meters) + 'm';
         return (meters / 1000).toFixed(1) + 'km';
+      }
+
+      function dayLabelOf(trip, day) {
+        if (trip && trip.startDate && Number.isFinite(day.n)) return SheetSync.dayLabel(trip, day.n);
+        return day.label || 'Day ' + day.n;
+      }
+
+      function placeMapUrl(place) {
+        if (place.mapUrl) return place.mapUrl;
+        const q = SheetSync.located(place) ? place.lat + ',' + place.lng : place.name;
+        return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(q)}`;
+      }
+
+      function coordText(place) {
+        return SheetSync.located(place)
+          ? `${place.lat.toFixed(4)}, ${place.lng.toFixed(4)}`
+          : '<span class="text-amber-600 font-medium">위치 없음 · 수정에서 검색해 주세요</span>';
+      }
+
+      // 시작일~종료일만큼 Day가 있도록 채운다
+      function ensureDaysForDates(trip) {
+        const span = SheetSync.tripDayCount(trip);
+        for (let n = 1; n <= span; n++) {
+          if (!trip.days.some((d) => d.n === n)) {
+            trip.days.push({ id: `${trip.id}-day-${n}`, n, label: SheetSync.dayLabel(trip, n), places: [] });
+          }
+        }
+        trip.days.sort((a, b) => a.n - b.n);
+        trip.days.forEach((d) => {
+          d.label = dayLabelOf(trip, d);
+        });
       }
 
       function escapeHtml(str) {
@@ -1163,13 +1517,14 @@
         const day = getActiveDay();
         const places = day ? day.places : [];
         const routePlaces = places.filter((p) => !p.excludeFromRoute);
-        const candidatePlaces = places.filter((p) => p.excludeFromRoute);
+        const candidatePlaces = places.filter((p) => p.excludeFromRoute && SheetSync.located(p));
+        const locatedRoute = routePlaces.filter(SheetSync.located);
         const coords = [];
 
         // Draw dashed route segments & directional arrows (only for routePlaces)
-        for (let i = 0; i < routePlaces.length - 1; i++) {
-          const p1 = routePlaces[i];
-          const p2 = routePlaces[i + 1];
+        for (let i = 0; i < locatedRoute.length - 1; i++) {
+          const p1 = locatedRoute[i];
+          const p2 = locatedRoute[i + 1];
           const ll1 = L.latLng(p1.lat, p1.lng);
           const ll2 = L.latLng(p2.lat, p2.lng);
 
@@ -1216,6 +1571,7 @@
 
         // Draw numbered category markers for main route
         routePlaces.forEach((place, idx) => {
+          if (!SheetSync.located(place)) return;
           const cat = CATEGORIES[place.category] || CATEGORIES.attraction;
           const isSelected = selectedPlaceId === place.id;
           const markerIcon = L.divIcon({
@@ -1233,7 +1589,7 @@
                 <span style="display:inline-flex; align-items:center; justify-content:center; width:20px; height:20px; border-radius:9999px; background:${cat.color}; color:#fff; font-size:11px; font-weight:700;">${idx + 1}</span>
                 <strong style="font-size:13px; color:#0f172a;">${escapeHtml(place.name)}</strong>
               </div>
-              <div style="font-size:11px; color:#64748b; margin-bottom:6px;">${escapeHtml(cat.label)}</div>
+              <div style="font-size:11px; color:#64748b; margin-bottom:6px;">${place.time ? `<strong style="color:#1d4ed8;">${escapeHtml(place.time)}</strong> · ` : ''}${escapeHtml(cat.label)}</div>
               ${place.memo ? `<div style="font-size:12px; color:#334155; background:#f8fafc; padding:5px 8px; border-radius:6px; margin-bottom:8px;">${escapeHtml(place.memo)}</div>` : ''}
               <a href="${gmapsUrl}" target="_blank" rel="noopener noreferrer" style="display:inline-block; font-size:11px; font-weight:600; color:#2563eb; text-decoration:none;">구글 지도에서 열기 ↗</a>
             </div>
@@ -1272,7 +1628,7 @@
                 <strong style="font-size:13px; color:#0f172a;">${escapeHtml(place.name)}</strong>
               </div>
               <div style="font-size:11px; color:#ea580c; font-weight:600; margin-bottom:6px;">주변 추천 맛집 (화살표 보류)</div>
-              ${place.memo ? `<div style="font-size:12px; color:#334155; background:#fff7ed; padding:5px 8px; border-radius:6px; margin-bottom:8px;">${escapeHtml(place.memo)}</div>` : ''}
+              ${SheetSync.foodSummary(place) ? `<div style="font-size:12px; color:#334155; background:#fff7ed; padding:5px 8px; border-radius:6px; margin-bottom:8px;">${escapeHtml(SheetSync.foodSummary(place))}</div>` : ''}
               <a href="${gmapsUrl}" target="_blank" rel="noopener noreferrer" style="display:inline-block; font-size:11px; font-weight:600; color:#2563eb; text-decoration:none;">구글 지도에서 열기 ↗</a>
             </div>
           `;
@@ -1325,7 +1681,7 @@
           btn.className = isActive
             ? 'px-3.5 py-1.5 rounded-full text-xs font-bold bg-blue-600 text-white shadow-sm shrink-0 transition'
             : 'px-3.5 py-1.5 rounded-full text-xs font-semibold bg-white text-slate-600 border border-slate-200 hover:bg-slate-50 shrink-0 transition';
-          btn.textContent = day.label;
+          btn.textContent = dayLabelOf(trip, day);
           btn.addEventListener('click', () => {
             trip.activeDayId = day.id;
             selectedPlaceId = null;
@@ -1340,10 +1696,11 @@
         addDayBtn.className = 'px-3 py-1.5 rounded-full text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 shrink-0 transition inline-flex items-center gap-1';
         addDayBtn.innerHTML = '<span>+ Day</span>';
         addDayBtn.addEventListener('click', () => {
-          const nextNum = trip.days.length + 1;
+          const nextNum = trip.days.reduce((m, d) => Math.max(m, Number.isFinite(d.n) ? d.n : 0), 0) + 1;
           const newDay = {
-            id: 'day-' + Date.now(),
-            label: 'Day ' + nextNum,
+            id: `${trip.id}-day-${nextNum}`,
+            n: nextNum,
+            label: SheetSync.dayLabel(trip, nextNum),
             places: []
           };
           trip.days.push(newDay);
@@ -1366,28 +1723,29 @@
         tripTitleText.textContent = trip ? trip.title : '여행 동선 플래너';
         tripSubtitleText.textContent = (trip && trip.subtitle) ? trip.subtitle : 'API 키 없이 바로 쓰는 날짜별 동선 지도';
 
-        activeDayHeading.textContent = day ? day.label : 'Day 1';
+        activeDayHeading.textContent = day ? dayLabelOf(trip, day) : 'Day 1';
         dayStopCount.textContent = candidatePlaces.length > 0
           ? `${routePlaces.length}곳 · 🍽️${candidatePlaces.length}`
           : `${routePlaces.length}곳`;
 
+        const locatedRoute = routePlaces.filter(SheetSync.located);
         let totalMeters = 0;
-        for (let i = 0; i < routePlaces.length - 1; i++) {
-          totalMeters += haversineMeters(routePlaces[i].lat, routePlaces[i].lng, routePlaces[i + 1].lat, routePlaces[i + 1].lng);
+        for (let i = 0; i < locatedRoute.length - 1; i++) {
+          totalMeters += haversineMeters(locatedRoute[i].lat, locatedRoute[i].lng, locatedRoute[i + 1].lat, locatedRoute[i + 1].lng);
         }
         dayTotalDist.textContent = `총 직선 이동 거리: ${formatDistance(totalMeters)}`;
 
         // Update Google Maps multi-stop directions link (main route only)
-        if (routePlaces.length >= 2) {
-          const origin = `${routePlaces[0].lat},${routePlaces[0].lng}`;
-          const destination = `${routePlaces[routePlaces.length - 1].lat},${routePlaces[routePlaces.length - 1].lng}`;
-          const waypoints = routePlaces.slice(1, -1).map((p) => `${p.lat},${p.lng}`).join('|');
+        if (locatedRoute.length >= 2) {
+          const origin = `${locatedRoute[0].lat},${locatedRoute[0].lng}`;
+          const destination = `${locatedRoute[locatedRoute.length - 1].lat},${locatedRoute[locatedRoute.length - 1].lng}`;
+          const waypoints = locatedRoute.slice(1, -1).map((p) => `${p.lat},${p.lng}`).join('|');
           let url = `https://www.google.com/maps/dir/?api=1&origin=${encodeURIComponent(origin)}&destination=${encodeURIComponent(destination)}`;
           if (waypoints) url += `&waypoints=${encodeURIComponent(waypoints)}`;
           gmapsRouteLink.href = url;
           gmapsRouteLink.classList.remove('opacity-40', 'pointer-events-none');
-        } else if (routePlaces.length === 1) {
-          gmapsRouteLink.href = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(routePlaces[0].lat + ',' + routePlaces[0].lng)}`;
+        } else if (locatedRoute.length === 1) {
+          gmapsRouteLink.href = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(locatedRoute[0].lat + ',' + locatedRoute[0].lng)}`;
           gmapsRouteLink.classList.remove('opacity-40', 'pointer-events-none');
         } else {
           gmapsRouteLink.href = 'https://www.google.com/maps';
@@ -1456,7 +1814,7 @@
         routePlaces.forEach((place, idx) => {
           const cat = CATEGORIES[place.category] || CATEGORIES.attraction;
           const isSelected = selectedPlaceId === place.id;
-          const gmapsUrl = place.mapUrl || `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(place.lat + ',' + place.lng)}`;
+          const gmapsUrl = placeMapUrl(place);
 
           const row = document.createElement('div');
           row.className = 'relative';
@@ -1493,9 +1851,9 @@
                   </button>
                 </div>
               </div>
-              ${place.memo ? `<p class="mt-1.5 text-xs text-slate-600 flex items-center gap-1"><i data-lucide="align-left" class="w-3 h-3 text-slate-400 shrink-0"></i><span class="truncate">${escapeHtml(place.memo)}</span></p>` : ''}
+              ${place.time || place.memo ? `<p class="mt-1.5 text-xs text-slate-600 flex items-center gap-1">${place.time ? `<span class="shrink-0 px-1.5 py-0.5 rounded-md bg-blue-50 text-blue-700 font-semibold">${escapeHtml(place.time)}</span>` : '<i data-lucide="align-left" class="w-3 h-3 text-slate-400 shrink-0"></i>'}<span class="truncate">${escapeHtml(place.memo || '')}</span></p>` : ''}
               <div class="mt-2 flex items-center justify-between text-[11px] text-slate-400">
-                <span>${place.lat.toFixed(4)}, ${place.lng.toFixed(4)}</span>
+                <span>${coordText(place)}</span>
                 <a href="${gmapsUrl}" target="_blank" rel="noopener noreferrer" data-action="gmaps" class="text-blue-600 hover:underline font-medium inline-flex items-center gap-0.5">구글지도 ↗</a>
               </div>
             </div>
@@ -1507,7 +1865,7 @@
             selectedPlaceId = place.id;
             renderPlacesList();
             renderMap(false);
-            if (map && markerById[place.id]) {
+            if (map && markerById[place.id] && SheetSync.located(place)) {
               map.flyTo([place.lat, place.lng], Math.max(map.getZoom(), 14), { duration: 0.5 });
               markerById[place.id].openPopup();
             }
@@ -1557,14 +1915,15 @@
           // Distance pill connector between stops
           if (idx < routePlaces.length - 1) {
             const nextPlace = routePlaces[idx + 1];
-            const distMeters = haversineMeters(place.lat, place.lng, nextPlace.lat, nextPlace.lng);
+            const bothLocated = SheetSync.located(place) && SheetSync.located(nextPlace);
+            const distMeters = bothLocated ? haversineMeters(place.lat, place.lng, nextPlace.lat, nextPlace.lng) : 0;
             const connector = document.createElement('div');
             connector.className = 'flex items-center gap-2 pl-3 py-1';
             connector.innerHTML = `
               <div class="w-0.5 h-5 bg-slate-300 ml-2.5"></div>
               <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white border border-slate-200 text-[11px] font-semibold text-slate-600 shadow-2xs">
                 <span>↓</span>
-                <span>${formatDistance(distMeters)}</span>
+                <span>${bothLocated ? formatDistance(distMeters) : '거리 모름'}</span>
               </span>
             `;
             row.appendChild(connector);
@@ -1589,7 +1948,8 @@
           candidatePlaces.forEach((place) => {
             const isSelected = selectedPlaceId === place.id;
             const emojiChar = place.emoji || '🍽️';
-            const gmapsUrl = place.mapUrl || `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(place.lat + ',' + place.lng)}`;
+            const gmapsUrl = placeMapUrl(place);
+            const summary = SheetSync.foodSummary(place);
 
             const card = document.createElement('div');
             card.className = `place-card flex items-start gap-3 p-3 rounded-2xl bg-orange-50/40 border transition cursor-pointer mb-2 ${
@@ -1608,14 +1968,17 @@
                   </div>
                   <div class="flex items-center gap-1 shrink-0">
                     <button type="button" data-action="include" data-id="${place.id}" class="px-2 py-1 text-[11px] font-semibold bg-white text-orange-700 border border-orange-200 hover:bg-orange-100 rounded-lg transition" title="화살표 동선에 포함">동선 포함</button>
+                    <button type="button" data-action="edit" data-id="${place.id}" class="p-1 text-slate-400 hover:text-slate-700 rounded-md" title="수정">
+                      <i data-lucide="pencil" class="w-3.5 h-3.5"></i>
+                    </button>
                     <button type="button" data-action="delete" data-id="${place.id}" class="p-1 text-slate-400 hover:text-red-600 rounded-md" title="삭제">
                       <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
                     </button>
                   </div>
                 </div>
-                ${place.memo ? `<p class="mt-1.5 text-xs text-slate-600 leading-relaxed">${escapeHtml(place.memo)}</p>` : ''}
+                ${summary ? `<p class="mt-1.5 text-xs text-slate-600 leading-relaxed">${escapeHtml(summary)}</p>` : ''}
                 <div class="mt-2 flex items-center justify-between text-[11px] text-slate-400">
-                  <span>${place.lat.toFixed(4)}, ${place.lng.toFixed(4)}</span>
+                  <span>${coordText(place)}</span>
                   <a href="${gmapsUrl}" target="_blank" rel="noopener noreferrer" data-action="gmaps" class="text-blue-600 hover:underline font-medium inline-flex items-center gap-0.5">구글지도 ↗</a>
                 </div>
               </div>
@@ -1626,7 +1989,7 @@
               selectedPlaceId = place.id;
               renderPlacesList();
               renderMap(false);
-              if (map && markerById[place.id]) {
+              if (map && markerById[place.id] && SheetSync.located(place)) {
                 map.flyTo([place.lat, place.lng], Math.max(map.getZoom(), 14), { duration: 0.5 });
                 markerById[place.id].openPopup();
               }
@@ -1637,6 +2000,7 @@
                 e.stopPropagation();
                 const action = btn.dataset.action;
                 if (action === 'include') includeCandidateInRoute(place.id);
+                else if (action === 'edit') openEditModal(place.id);
                 else if (action === 'delete') deletePlace(place.id);
               });
             });
@@ -1653,6 +2017,11 @@
         if (!day) return;
         const target = day.places.find((p) => p.id === placeId);
         if (!target) return;
+        // 일정 탭에는 평점·식사·영업시간 열이 없으므로 메모 한 줄로 합친다
+        target.memo = SheetSync.foodSummary(target);
+        delete target.rating;
+        delete target.meal;
+        delete target.hours;
         target.excludeFromRoute = false;
         saveState();
         renderAll(false);
@@ -1685,7 +2054,7 @@
 
       function openAddModal(presetCoords) {
         editingPlaceId = null;
-        placeModalTitle.textContent = `${getActiveDay().label}에 장소 추가`;
+        placeModalTitle.textContent = `${dayLabelOf(getActiveTrip(), getActiveDay())}에 장소 추가`;
         searchSection.classList.remove('hidden');
         placeSearchInput.value = '';
         searchResultsList.innerHTML = '';
@@ -1693,6 +2062,7 @@
         searchStatusText.textContent = '검색 결과를 클릭하면 위치 좌표가 자동 입력됩니다. (직접 지도를 클릭해서 찍을 수도 있어요)';
         placeNameInput.value = '';
         placeCategorySelect.value = 'attraction';
+        placeTimeInput.value = '';
         placeMemoInput.value = '';
         if (presetCoords) {
           placeLatInput.value = presetCoords.lat;
@@ -1714,14 +2084,22 @@
         if (!place) return;
         editingPlaceId = place.id;
         placeModalTitle.textContent = '장소 정보 수정';
-        searchSection.classList.add('hidden');
+        const hasCoords = SheetSync.located(place);
+        // 좌표가 없는 장소(시트에서 이름만 적은 경우)는 검색으로 위치를 찾게 한다
+        searchSection.classList.toggle('hidden', hasCoords);
+        searchResultsList.innerHTML = '';
+        searchResultsList.classList.add('hidden');
+        placeSearchInput.value = hasCoords ? '' : place.name;
+        searchStatusText.textContent = '이 장소는 위치가 없어요. 검색해서 결과를 고르면 좌표가 채워집니다.';
         placeNameInput.value = place.name;
         placeCategorySelect.value = place.category || 'attraction';
+        placeTimeInput.value = place.time || '';
         placeMemoInput.value = place.memo || '';
-        placeLatInput.value = place.lat;
-        placeLngInput.value = place.lng;
+        placeLatInput.value = hasCoords ? place.lat : '';
+        placeLngInput.value = hasCoords ? place.lng : '';
         placeModal.classList.remove('hidden');
-        placeNameInput.focus();
+        if (hasCoords) placeNameInput.focus();
+        else placeSearchInput.focus();
       }
 
       function closePlaceModal() {
@@ -1785,21 +2163,33 @@
         }
       }
 
-      function openConfirmModal(title, message, onConfirm) {
+      let pendingCancelCallback = null;
+
+      function openConfirmModal(title, message, onConfirm, opts) {
+        const options = opts || {};
         confirmModalTitle.textContent = title;
         confirmModalMessage.textContent = message;
+        confirmOkBtn.textContent = options.okText || '확인';
+        confirmCancelBtn.textContent = options.cancelText || '취소';
+        confirmOkBtn.className = options.onCancel
+          ? 'px-4 py-2 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-xl'
+          : 'px-4 py-2 text-xs font-semibold text-white bg-red-600 hover:bg-red-700 rounded-xl';
         pendingConfirmCallback = onConfirm;
+        pendingCancelCallback = options.onCancel || null;
         confirmModal.classList.remove('hidden');
       }
 
       function closeConfirmModal() {
         confirmModal.classList.add('hidden');
         pendingConfirmCallback = null;
+        pendingCancelCallback = null;
       }
 
       function renderAll(shouldFitBounds) {
         renderTripSelector();
         renderHeaderAndSummary();
+        renderTripInfo();
+        renderSyncStatus();
         renderDayTabs();
         renderMapControlStates();
         renderPlacesList();
@@ -1884,6 +2274,7 @@
         e.preventDefault();
         const name = placeNameInput.value.trim();
         const category = placeCategorySelect.value;
+        const time = placeTimeInput.value.trim();
         const memo = placeMemoInput.value.trim();
         const lat = parseFloat(placeLatInput.value);
         const lng = parseFloat(placeLngInput.value);
@@ -1901,6 +2292,7 @@
           if (target) {
             target.name = name;
             target.category = category;
+            target.time = time;
             target.memo = memo;
             target.lat = lat;
             target.lng = lng;
@@ -1911,6 +2303,7 @@
             id: 'p-' + Date.now(),
             name,
             category,
+            time,
             memo,
             lat,
             lng
@@ -1943,9 +2336,17 @@
         );
       });
 
+      function toDateInputValue(s) {
+        const m = String(s || '').match(/(\d{4})\D+(\d{1,2})\D+(\d{1,2})/);
+        return m ? `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}` : '';
+      }
+
       editTitleBtn.addEventListener('click', () => {
         const trip = getActiveTrip();
         tripTitleInput.value = trip ? trip.title : '';
+        tripSubtitleInput.value = trip ? trip.subtitle || '' : '';
+        tripStartInput.value = trip ? toDateInputValue(trip.startDate) : '';
+        tripEndInput.value = trip ? toDateInputValue(trip.endDate) : '';
         titleModal.classList.remove('hidden');
         tripTitleInput.focus();
       });
@@ -1956,20 +2357,26 @@
         const val = tripTitleInput.value.trim();
         if (trip && val) {
           trip.title = val;
+          trip.subtitle = tripSubtitleInput.value.trim();
+          trip.startDate = tripStartInput.value;
+          trip.endDate = tripEndInput.value && tripEndInput.value >= tripStartInput.value ? tripEndInput.value : '';
+          ensureDaysForDates(trip);
           saveState();
-          renderTripSelector();
-          renderHeaderAndSummary();
-          showToast('여행 제목이 변경되었습니다.');
+          renderAll(false);
+          showToast('여행 정보가 변경되었습니다.');
         }
         titleModal.classList.add('hidden');
       });
 
-      confirmCancelBtn.addEventListener('click', closeConfirmModal);
-      confirmOkBtn.addEventListener('click', () => {
-        if (typeof pendingConfirmCallback === 'function') {
-          pendingConfirmCallback();
-        }
+      confirmCancelBtn.addEventListener('click', () => {
+        const cb = pendingCancelCallback;
         closeConfirmModal();
+        if (typeof cb === 'function') cb();
+      });
+      confirmOkBtn.addEventListener('click', () => {
+        const cb = pendingConfirmCallback;
+        closeConfirmModal();
+        if (typeof cb === 'function') cb();
       });
 
       exportBtn.addEventListener('click', () => {
@@ -1993,7 +2400,7 @@
           try {
             const parsed = JSON.parse(String(reader.result));
             if (parsed && Array.isArray(parsed.trips) && parsed.trips.length > 0) {
-              state = parsed;
+              state = SheetSync.normalizeState(parsed);
               if (!state.activeTripId) state.activeTripId = state.trips[0].id;
             } else if (parsed && Array.isArray(parsed.days) && parsed.days.length > 0) {
               const importedTrip = {
@@ -2005,6 +2412,7 @@
                 activeDayId: parsed.activeDayId || parsed.days[0].id,
                 days: parsed.days
               };
+              SheetSync.normalizeTrip(importedTrip);
               state.trips.push(importedTrip);
               state.activeTripId = importedTrip.id;
             } else {
@@ -2024,9 +2432,9 @@
       resetBtn.addEventListener('click', () => {
         openConfirmModal(
           '기본 일정으로 초기화',
-          '타이중(12.24~12.28) 및 파리 기본 일정으로 초기화됩니다. 계속할까요?',
+          '타이중(12.24~12.28) 및 파리 기본 일정으로 초기화됩니다.' + (sync.url ? ' 연결된 구글 시트도 이 내용으로 바뀝니다.' : '') + ' 계속할까요?',
           () => {
-            state = getDefaultState();
+            state = SheetSync.normalizeState(getDefaultState());
             selectedPlaceId = null;
             saveState();
             setTileLayer(state.mapStyle);
@@ -2034,6 +2442,222 @@
             showToast('기본 일정으로 초기화되었습니다.');
           }
         );
+      });
+
+      // ---- Trip info (flights & lodging) ----
+      function renderTripInfo() {
+        const trip = getActiveTrip();
+        const flights = (trip && trip.flights) || [];
+        const lodgings = (trip && trip.lodgings) || [];
+        if (!flights.length && !lodgings.length) {
+          tripInfoSection.classList.add('hidden');
+          return;
+        }
+        tripInfoSection.classList.remove('hidden');
+        const parts = [];
+        if (flights.length) parts.push(`✈️ 항공편 ${flights.length}`);
+        if (lodgings.length) parts.push(`🏨 숙소 ${lodgings.length}`);
+        tripInfoSummary.textContent = parts.join(' · ');
+        tripInfoBody.classList.toggle('hidden', !tripInfoOpen);
+        document.getElementById('tripInfoChevron').style.transform = tripInfoOpen ? 'rotate(180deg)' : '';
+
+        const flightHtml = flights.map((f) => {
+          const route = [f.depTime, f.from].filter(Boolean).join(' ') + (f.to || f.arrTime ? ' → ' + [f.arrTime, f.to].filter(Boolean).join(' ') : '');
+          return `
+            <div class="p-2.5 rounded-xl bg-sky-50/60 border border-sky-100">
+              <div class="flex items-center gap-1.5 text-xs">
+                ${f.type ? `<span class="px-1.5 py-0.5 rounded-md bg-sky-600 text-white font-semibold">${escapeHtml(f.type)}</span>` : ''}
+                <span class="font-semibold text-slate-800">${escapeHtml(f.date || '')}</span>
+                ${f.flightNo ? `<span class="text-slate-500 truncate">${escapeHtml(f.flightNo)}</span>` : ''}
+              </div>
+              ${route.trim() ? `<p class="mt-1 text-[13px] font-semibold text-slate-900">${escapeHtml(route)}</p>` : ''}
+              ${f.memo ? `<p class="mt-0.5 text-[11px] text-slate-500">${escapeHtml(f.memo)}</p>` : ''}
+            </div>`;
+        }).join('');
+
+        const lodgingHtml = lodgings.map((l) => {
+          const mapUrl = l.mapUrl || `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(SheetSync.located(l) ? l.lat + ',' + l.lng : (l.address || l.name))}`;
+          const stay = [l.checkIn ? `체크인 ${l.checkIn}` : '', l.checkOut ? `체크아웃 ${l.checkOut}` : ''].filter(Boolean).join(' · ');
+          return `
+            <div class="p-2.5 rounded-xl bg-blue-50/60 border border-blue-100">
+              <div class="flex items-start justify-between gap-2">
+                <p class="text-[13px] font-semibold text-slate-900">🏨 ${escapeHtml(l.name || '숙소')}</p>
+                <a href="${escapeHtml(mapUrl)}" target="_blank" rel="noopener noreferrer" class="text-[11px] font-medium text-blue-600 hover:underline shrink-0">지도 ↗</a>
+              </div>
+              ${stay ? `<p class="mt-0.5 text-xs text-slate-600">${escapeHtml(stay)}</p>` : ''}
+              ${l.address ? `<p class="mt-0.5 text-[11px] text-slate-500">${escapeHtml(l.address)}</p>` : ''}
+              ${l.memo ? `<p class="mt-0.5 text-[11px] text-slate-500">${escapeHtml(l.memo)}</p>` : ''}
+            </div>`;
+        }).join('');
+
+        tripInfoBody.innerHTML = flightHtml + lodgingHtml;
+      }
+
+      tripInfoToggle.addEventListener('click', () => {
+        tripInfoOpen = !tripInfoOpen;
+        renderTripInfo();
+      });
+
+      // ---- Sync status & sheet modal ----
+      const SYNC_ICONS = {
+        off: { icon: 'cloud-off', cls: 'text-slate-400 bg-slate-100 hover:bg-slate-200', title: '구글 시트 연결' },
+        ok: { icon: 'cloud', cls: 'text-emerald-600 bg-emerald-50 hover:bg-emerald-100', title: '구글 시트와 동기화됨' },
+        pending: { icon: 'cloud', cls: 'text-blue-600 bg-blue-50 hover:bg-blue-100', title: '구글 시트에 저장 대기 중' },
+        syncing: { icon: 'refresh-cw', cls: 'text-blue-600 bg-blue-50 hover:bg-blue-100', title: '구글 시트와 동기화 중…' },
+        error: { icon: 'triangle-alert', cls: 'text-amber-600 bg-amber-50 hover:bg-amber-100', title: '구글 시트 동기화 실패' },
+        conflict: { icon: 'triangle-alert', cls: 'text-red-600 bg-red-50 hover:bg-red-100', title: '시트와 앱 내용이 서로 달라요' }
+      };
+
+      function formatSyncTime(ts) {
+        if (!ts) return '아직 없음';
+        const d = new Date(ts);
+        const sameDay = d.toDateString() === new Date().toDateString();
+        const hm = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+        return sameDay ? `오늘 ${hm}` : `${d.getMonth() + 1}.${d.getDate()} ${hm}`;
+      }
+
+      function renderSyncStatus() {
+        const st = sync.url ? syncStatus : 'off';
+        const cfg = SYNC_ICONS[st] || SYNC_ICONS.off;
+        syncBtn.className = `w-[30px] h-[30px] inline-flex items-center justify-center rounded-lg transition ${cfg.cls}`;
+        syncBtn.title = syncError ? `${cfg.title}: ${syncError}` : cfg.title;
+        syncBtn.innerHTML = `<i data-lucide="${cfg.icon}" class="w-4 h-4 ${st === 'syncing' ? 'animate-spin' : ''}"></i>`;
+
+        sheetSetupView.classList.toggle('hidden', !!sync.url);
+        sheetConnectedView.classList.toggle('hidden', !sync.url);
+        if (sync.url) {
+          const titles = { ok: '연결됨', pending: '저장 대기 중', syncing: '동기화 중…', error: '동기화 실패', conflict: '내용이 서로 달라요' };
+          sheetStatusTitle.textContent = titles[st] || '연결됨';
+          sheetStatusDetail.textContent = syncError || `마지막 동기화: ${formatSyncTime(sync.lastSyncAt)}`;
+          sheetStatusIcon.setAttribute('data-lucide', st === 'error' || st === 'conflict' ? 'triangle-alert' : 'cloud');
+          openSheetLink.href = sync.sheetUrl || '#';
+          openSheetLink.classList.toggle('pointer-events-none', !sync.sheetUrl);
+          openSheetLink.classList.toggle('opacity-40', !sync.sheetUrl);
+        }
+        if (window.lucide) lucide.createIcons();
+      }
+
+      function openSheetModal() {
+        moreMenu.classList.add('hidden');
+        sheetUrlInput.value = '';
+        sheetSetupStatus.textContent = '다른 기기에서도 같은 URL을 붙여넣으면 같은 시트에 연결돼요. URL은 다른 사람과 공유하지 마세요.';
+        sheetSetupStatus.className = 'text-[11px] text-slate-500';
+        renderSyncStatus();
+        sheetModal.classList.remove('hidden');
+        // 복사 버튼을 눌렀을 때 바로 클립보드에 넣을 수 있게 미리 받아 둔다
+        if (!scriptCodeText) {
+          fetch('google-sheet/Code.gs').then((r) => r.ok ? r.text() : '').then((t) => { scriptCodeText = t; }).catch(() => {});
+        }
+      }
+
+      function setSetupStatus(msg, isError) {
+        sheetSetupStatus.textContent = msg;
+        sheetSetupStatus.className = `text-[11px] ${isError ? 'text-red-600' : 'text-blue-600'}`;
+      }
+
+      async function copyText(text, okMsg) {
+        try {
+          await navigator.clipboard.writeText(text);
+          showToast(okMsg);
+        } catch (err) {
+          showToast('복사하지 못했어요. 직접 선택해서 복사해 주세요.');
+        }
+      }
+
+      syncBtn.addEventListener('click', openSheetModal);
+      openSheetModalBtn.addEventListener('click', openSheetModal);
+      closeSheetModalBtn.addEventListener('click', () => sheetModal.classList.add('hidden'));
+
+      moreMenuBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const willOpen = moreMenu.classList.contains('hidden');
+        moreMenu.classList.toggle('hidden', !willOpen);
+        moreMenuBtn.setAttribute('aria-expanded', String(willOpen));
+      });
+      document.addEventListener('click', (e) => {
+        if (!moreMenu.classList.contains('hidden') && !moreMenu.contains(e.target) && e.target !== moreMenuBtn) {
+          moreMenu.classList.add('hidden');
+          moreMenuBtn.setAttribute('aria-expanded', 'false');
+        }
+      });
+      [exportBtn, resetBtn].forEach((el) => el.addEventListener('click', () => moreMenu.classList.add('hidden')));
+      importInput.addEventListener('click', () => moreMenu.classList.add('hidden'));
+
+      copyScriptBtn.addEventListener('click', () => {
+        if (scriptCodeText) {
+          copyText(scriptCodeText, '스크립트 코드를 복사했어요. Apps Script에 붙여넣으세요.');
+        } else {
+          window.open('google-sheet/Code.gs', '_blank', 'noopener');
+        }
+      });
+
+      connectSheetBtn.addEventListener('click', async () => {
+        const url = sheetUrlInput.value.trim();
+        if (!SheetSync.isValidUrl(url)) {
+          setSetupStatus('웹 앱 URL 형식이 아니에요. https://script.google.com/macros/s/…/exec 를 통째로 붙여넣어 주세요.', true);
+          return;
+        }
+        connectSheetBtn.disabled = true;
+        setSetupStatus('시트에 연결하는 중…', false);
+        try {
+          const res = await SheetSync.remoteRead(url);
+          sync = { url, baseHash: res.hash, syncedRows: '', lastSyncAt: 0, sheetUrl: res.sheetUrl || '' };
+          saveSync();
+          const remoteTrips = SheetSync.fromRows(res.data || {}, state);
+          const remoteJson = JSON.stringify(SheetSync.toRows({ trips: remoteTrips }));
+          if (remoteTrips.length === 0) {
+            await pushNow(true);
+            showToast('연결했어요. 앱의 여행 일정으로 시트를 채웠습니다.');
+          } else if (remoteJson === currentRowsJson()) {
+            sync.syncedRows = remoteJson;
+            sync.lastSyncAt = Date.now();
+            saveSync();
+            setSyncStatus('ok');
+            showToast('연결했어요. 시트와 앱 내용이 같습니다.');
+          } else {
+            openConfirmModal(
+              '시트에 이미 일정이 있어요',
+              `시트에 여행 ${remoteTrips.length}개가 있어요. 앱에 시트 내용을 불러올까요, 아니면 앱 내용으로 시트를 덮어쓸까요?`,
+              () => pushNow(true),
+              {
+                okText: '앱 내용으로 시트 덮어쓰기',
+                cancelText: '시트 내용 불러오기',
+                onCancel: () => applyRemote(res, {})
+              }
+            );
+          }
+          renderSyncStatus();
+        } catch (err) {
+          setSetupStatus(String(err.message || err) + ' (URL이 맞는지, 배포할 때 액세스 권한을 "모든 사용자"로 했는지 확인해 주세요)', true);
+        } finally {
+          connectSheetBtn.disabled = false;
+        }
+      });
+
+      pullSheetBtn.addEventListener('click', () => pullNow({ force: false }));
+      copySheetUrlBtn.addEventListener('click', () => copyText(sync.url, '웹 앱 URL을 복사했어요. 다른 기기의 [구글 시트 연결]에 붙여넣으세요.'));
+      disconnectSheetBtn.addEventListener('click', () => {
+        openConfirmModal(
+          '구글 시트 연결 해제',
+          '이 기기에서만 연결을 끊어요. 시트와 앱의 일정은 지워지지 않습니다.',
+          () => {
+            if (pushTimer) clearTimeout(pushTimer);
+            pushTimer = null;
+            sync = { url: '', baseHash: '', syncedRows: '', lastSyncAt: 0, sheetUrl: '' };
+            saveSync();
+            setSyncStatus('off');
+            showToast('구글 시트 연결을 해제했어요.');
+          }
+        );
+      });
+
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible' && sync.url && Date.now() - (sync.lastSyncAt || 0) > 20000) {
+          pullNow({ silent: false });
+        }
+      });
+      window.addEventListener('online', () => {
+        if (sync.url && isDirty()) pushNow(false);
       });
 
       // ---- App install (PWA) ----
@@ -2119,6 +2743,7 @@
             renderMap(true);
           }
         }, 250);
+        if (sync.url) pullNow({ silent: false });
       });
     })();
   </script>

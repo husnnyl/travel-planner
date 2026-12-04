@@ -1,0 +1,405 @@
+// 여행 동선 플래너 ↔ 구글 시트 변환·통신
+// 앱 데이터(trips)와 시트 탭(여행·항공편·숙소·일정·맛집)의 행을 서로 바꾼다.
+// 브라우저에서는 window.SheetSync, Node 테스트에서는 module.exports 로 쓴다.
+(function (root, factory) {
+  const api = factory();
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  else root.SheetSync = api;
+})(typeof self !== 'undefined' ? self : this, function () {
+  const TABS = ['여행', '항공편', '숙소', '일정', '맛집'];
+
+  // [앱 필드, 시트 열 이름]
+  const FIELDS = {
+    trip: [
+      ['id', '여행ID'], ['title', '여행 제목'], ['subtitle', '설명'],
+      ['startDate', '시작일'], ['endDate', '종료일'],
+      ['centerLat', '지도 중심 위도'], ['centerLng', '지도 중심 경도']
+    ],
+    flight: [
+      ['type', '구분'], ['date', '날짜'], ['depTime', '출발 시각'], ['from', '출발지'],
+      ['arrTime', '도착 시각'], ['to', '도착지'], ['flightNo', '항공편'], ['memo', '메모']
+    ],
+    lodging: [
+      ['name', '숙소 이름'], ['checkIn', '체크인'], ['checkOut', '체크아웃'], ['address', '주소'],
+      ['lat', '위도'], ['lng', '경도'], ['mapUrl', '구글지도 링크'], ['memo', '메모']
+    ],
+    route: [
+      ['time', '시간'], ['name', '장소 이름'], ['category', '카테고리'], ['memo', '메모'],
+      ['lat', '위도'], ['lng', '경도'], ['mapUrl', '구글지도 링크']
+    ],
+    food: [
+      ['name', '식당 이름'], ['rating', '평점'], ['meal', '식사'], ['hours', '영업시간'],
+      ['memo', '메모'], ['lat', '위도'], ['lng', '경도'], ['mapUrl', '구글지도 링크']
+    ]
+  };
+
+  // 각 탭의 기본 열 순서 (시트에 탭이 없을 때 이 순서로 만든다)
+  const HEADERS = {
+    '여행': FIELDS.trip.map((f) => f[1]),
+    '항공편': ['여행ID'].concat(FIELDS.flight.map((f) => f[1])),
+    '숙소': ['여행ID'].concat(FIELDS.lodging.map((f) => f[1])),
+    '일정': ['여행ID', 'Day', '순서'].concat(FIELDS.route.map((f) => f[1])),
+    '맛집': ['여행ID', 'Day'].concat(FIELDS.food.map((f) => f[1]))
+  };
+
+  const CATEGORY_LABELS = {
+    attraction: '관광명소',
+    food: '음식점·카페',
+    shop: '쇼핑·숙소',
+    transport: '공항·교통',
+    custom: '나만의 장소'
+  };
+
+  const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'];
+
+  // ---------- 작은 도우미 ----------
+  function str(v) {
+    if (v === undefined || v === null) return '';
+    return String(v).trim();
+  }
+
+  function num(v) {
+    if (v === undefined || v === null || v === '') return null;
+    const n = typeof v === 'number' ? v : parseFloat(String(v).replace(/,/g, ''));
+    return Number.isFinite(n) ? n : null;
+  }
+
+  function located(p) {
+    return !!p && Number.isFinite(p.lat) && Number.isFinite(p.lng);
+  }
+
+  // '2026-12-24', '2026. 12. 24', '2026/12/24' → Date(로컬) / 아니면 null
+  function parseDate(s) {
+    const m = str(s).match(/(\d{4})\D+(\d{1,2})\D+(\d{1,2})/);
+    if (!m) return null;
+    const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+    return Number.isNaN(d.getTime()) ? null : d;
+  }
+
+  function dayLabel(trip, n) {
+    const start = parseDate(trip && trip.startDate);
+    if (!start) return 'Day ' + n;
+    const d = new Date(start.getFullYear(), start.getMonth(), start.getDate() + (n - 1));
+    const mm = String(d.getMonth() + 1).padStart(2, '0');
+    const dd = String(d.getDate()).padStart(2, '0');
+    return `Day ${n} (${mm}.${dd} ${WEEKDAYS[d.getDay()]})`;
+  }
+
+  function tripDayCount(trip) {
+    const s = parseDate(trip && trip.startDate);
+    const e = parseDate(trip && trip.endDate);
+    if (!s || !e || e < s) return 0;
+    return Math.round((e - s) / 86400000) + 1;
+  }
+
+  function categoryKey(label) {
+    const s = str(label);
+    if (!s) return 'attraction';
+    if (CATEGORY_LABELS[s]) return s;
+    for (const k of Object.keys(CATEGORY_LABELS)) {
+      if (CATEGORY_LABELS[k] === s) return k;
+    }
+    if (/관광|명소|볼거리/.test(s)) return 'attraction';
+    if (/음식|식당|카페|맛집|디저트/.test(s)) return 'food';
+    if (/쇼핑|숙소|호텔|백화점/.test(s)) return 'shop';
+    if (/공항|교통|역|터미널|항공/.test(s)) return 'transport';
+    return 'custom';
+  }
+
+  // 화면에 보일 맛집 한 줄 설명: ★4.5 · 저녁 · 목 17:00~02:00 · 메모
+  function foodSummary(p) {
+    const parts = [];
+    if (p.rating !== null && p.rating !== undefined && p.rating !== '') parts.push('★' + p.rating);
+    if (p.meal) parts.push(p.meal);
+    if (p.hours) parts.push(p.hours);
+    if (p.memo) parts.push(p.memo);
+    return parts.join(' · ');
+  }
+
+  // ---------- 예전 저장 형식 → 현재 형식 ----------
+  function normalizeTrip(trip) {
+    if (!trip || typeof trip !== 'object') return trip;
+    if (!Array.isArray(trip.flights)) trip.flights = [];
+    trip.flights = trip.flights.map((f) => {
+      if (typeof f !== 'string') return f;
+      const m = f.match(/^(가는편|오는편)\s+(.*)$/);
+      return m ? { type: m[1], memo: m[2] } : { memo: f };
+    });
+    if (!Array.isArray(trip.lodgings)) trip.lodgings = [];
+    if (!Array.isArray(trip.days)) trip.days = [];
+    trip.days.forEach((day, i) => {
+      if (!Number.isFinite(day.n)) day.n = i + 1;
+      if (!Array.isArray(day.places)) day.places = [];
+      day.places.forEach((p) => {
+        if (p.lat !== null && p.lat !== undefined) p.lat = num(p.lat);
+        if (p.lng !== null && p.lng !== undefined) p.lng = num(p.lng);
+        if (p.excludeFromRoute) {
+          if (p.rating === undefined) {
+            const m = str(p.memo).match(/^★\s*([\d.]+)\s*·\s*(.*)$/);
+            if (m) {
+              const rest = m[2].split(' · ');
+              p.rating = num(m[1]);
+              p.meal = rest[0] || '';
+              p.hours = rest[1] || '';
+              p.memo = rest.slice(2).join(' · ');
+            }
+          }
+        } else if (p.time === undefined) {
+          const m = str(p.memo).match(/^(\d{1,2}:\d{2})\s+(.*)$/);
+          if (m) {
+            p.time = m[1];
+            p.memo = m[2];
+          }
+        }
+      });
+    });
+    return trip;
+  }
+
+  function normalizeState(state) {
+    if (state && Array.isArray(state.trips)) state.trips.forEach(normalizeTrip);
+    return state;
+  }
+
+  // ---------- 앱 → 시트 행 ----------
+  function pick(obj, fields) {
+    const row = {};
+    fields.forEach(([key, header]) => {
+      const v = obj[key];
+      row[header] = v === undefined || v === null ? '' : v;
+    });
+    return row;
+  }
+
+  function withExtra(row, obj) {
+    if (obj && obj.extra && typeof obj.extra === 'object') {
+      Object.keys(obj.extra).forEach((k) => {
+        if (!(k in row)) row[k] = obj.extra[k];
+      });
+    }
+    return row;
+  }
+
+  function toRows(state) {
+    const out = { '여행': [], '항공편': [], '숙소': [], '일정': [], '맛집': [] };
+    (state.trips || []).forEach((trip) => {
+      const center = Array.isArray(trip.defaultCenter) ? trip.defaultCenter : [];
+      const tripRow = pick(
+        Object.assign({}, trip, { centerLat: center[0], centerLng: center[1] }),
+        FIELDS.trip
+      );
+      out['여행'].push(withExtra(tripRow, trip));
+
+      (trip.flights || []).forEach((f) => {
+        out['항공편'].push(withExtra(Object.assign({ '여행ID': trip.id }, pick(f, FIELDS.flight)), f));
+      });
+      (trip.lodgings || []).forEach((l) => {
+        out['숙소'].push(withExtra(Object.assign({ '여행ID': trip.id }, pick(l, FIELDS.lodging)), l));
+      });
+      (trip.days || []).forEach((day, i) => {
+        const n = Number.isFinite(day.n) ? day.n : i + 1;
+        let order = 0;
+        (day.places || []).forEach((p) => {
+          if (p.excludeFromRoute) {
+            const row = Object.assign({ '여행ID': trip.id, 'Day': n }, pick(p, FIELDS.food));
+            out['맛집'].push(withExtra(row, p));
+          } else {
+            order += 1;
+            const row = Object.assign(
+              { '여행ID': trip.id, 'Day': n, '순서': order },
+              pick(Object.assign({}, p, { category: CATEGORY_LABELS[p.category] || CATEGORY_LABELS.attraction }), FIELDS.route)
+            );
+            out['일정'].push(withExtra(row, p));
+          }
+        });
+      });
+    });
+    return out;
+  }
+
+  // ---------- 시트 행 → 앱 ----------
+  function read(row, fields, numeric) {
+    const obj = {};
+    const known = new Set();
+    fields.forEach(([key, header]) => {
+      known.add(header);
+      obj[key] = numeric.includes(key) ? num(row[header]) : str(row[header]);
+    });
+    return { obj, known };
+  }
+
+  function extraOf(row, known) {
+    const extra = {};
+    Object.keys(row).forEach((k) => {
+      if (known.has(k) || k === '여행ID' || k === 'Day' || k === '순서') return;
+      if (row[k] === '' || row[k] === null || row[k] === undefined) return;
+      extra[k] = row[k];
+    });
+    return Object.keys(extra).length ? extra : undefined;
+  }
+
+  function fromRows(data, prevState) {
+    const tripsById = new Map();
+    const order = [];
+
+    function ensureTrip(id) {
+      if (!tripsById.has(id)) {
+        tripsById.set(id, {
+          id, title: id, subtitle: '', startDate: '', endDate: '',
+          defaultCenter: null, flights: [], lodgings: [], dayMap: new Map()
+        });
+        order.push(id);
+      }
+      return tripsById.get(id);
+    }
+
+    (data['여행'] || []).forEach((row, i) => {
+      const { obj, known } = read(row, FIELDS.trip, ['centerLat', 'centerLng']);
+      const id = obj.id || obj.title || 'trip-' + (i + 1);
+      const t = ensureTrip(id);
+      t.title = obj.title || id;
+      t.subtitle = obj.subtitle;
+      t.startDate = obj.startDate;
+      t.endDate = obj.endDate;
+      if (Number.isFinite(obj.centerLat) && Number.isFinite(obj.centerLng)) t.defaultCenter = [obj.centerLat, obj.centerLng];
+      const extra = extraOf(row, known);
+      if (extra) t.extra = extra;
+    });
+
+    (data['항공편'] || []).forEach((row) => {
+      const id = str(row['여행ID']);
+      if (!id) return;
+      const { obj, known } = read(row, FIELDS.flight, []);
+      const extra = extraOf(row, known);
+      if (extra) obj.extra = extra;
+      ensureTrip(id).flights.push(obj);
+    });
+
+    (data['숙소'] || []).forEach((row) => {
+      const id = str(row['여행ID']);
+      if (!id) return;
+      const { obj, known } = read(row, FIELDS.lodging, ['lat', 'lng']);
+      const extra = extraOf(row, known);
+      if (extra) obj.extra = extra;
+      ensureTrip(id).lodgings.push(obj);
+    });
+
+    function dayOf(trip, n) {
+      if (!trip.dayMap.has(n)) trip.dayMap.set(n, { route: [], food: [] });
+      return trip.dayMap.get(n);
+    }
+
+    (data['일정'] || []).forEach((row, i) => {
+      const id = str(row['여행ID']);
+      if (!id) return;
+      const { obj, known } = read(row, FIELDS.route, ['lat', 'lng']);
+      if (!obj.name) return;
+      obj.category = categoryKey(obj.category);
+      const extra = extraOf(row, known);
+      if (extra) obj.extra = extra;
+      const n = Math.max(1, Math.round(num(row['Day']) || 1));
+      const seq = num(row['순서']);
+      dayOf(ensureTrip(id), n).route.push({ place: obj, seq: seq === null ? Infinity : seq, i });
+    });
+
+    (data['맛집'] || []).forEach((row) => {
+      const id = str(row['여행ID']);
+      if (!id) return;
+      const { obj, known } = read(row, FIELDS.food, ['rating', 'lat', 'lng']);
+      if (!obj.name) return;
+      obj.category = 'food';
+      obj.emoji = '🍽️';
+      obj.excludeFromRoute = true;
+      const extra = extraOf(row, known);
+      if (extra) obj.extra = extra;
+      const n = Math.max(1, Math.round(num(row['Day']) || 1));
+      dayOf(ensureTrip(id), n).food.push(obj);
+    });
+
+    const prevTrips = new Map(((prevState && prevState.trips) || []).map((t) => [t.id, t]));
+
+    return order.map((id) => {
+      const t = tripsById.get(id);
+      const nums = new Set(t.dayMap.keys());
+      const span = tripDayCount(t);
+      for (let n = 1; n <= span; n++) nums.add(n);
+      if (nums.size === 0) nums.add(1);
+
+      const days = Array.from(nums).sort((a, b) => a - b).map((n) => {
+        const bucket = t.dayMap.get(n) || { route: [], food: [] };
+        const route = bucket.route
+          .sort((a, b) => (a.seq - b.seq) || (a.i - b.i))
+          .map((r) => r.place);
+        const places = route.concat(bucket.food).map((p, k) => {
+          p.id = `${id}-d${n}-${k + 1}`;
+          return p;
+        });
+        return { id: `${id}-day-${n}`, n, label: dayLabel(t, n), places };
+      });
+
+      let center = t.defaultCenter;
+      if (!center) {
+        const first = days.flatMap((d) => d.places).find(located);
+        center = first ? [first.lat, first.lng] : [37.5665, 126.978];
+      }
+
+      const prev = prevTrips.get(id);
+      const activeDayId = prev && days.some((d) => d.id === prev.activeDayId) ? prev.activeDayId : days[0].id;
+
+      const trip = {
+        id,
+        title: t.title,
+        subtitle: t.subtitle,
+        startDate: t.startDate,
+        endDate: t.endDate,
+        defaultCenter: center,
+        flights: t.flights,
+        lodgings: t.lodgings,
+        activeDayId,
+        days
+      };
+      if (t.extra) trip.extra = t.extra;
+      return trip;
+    });
+  }
+
+  // ---------- 통신 (구글 Apps Script 웹 앱) ----------
+  function isValidUrl(url) {
+    return /^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(url) ||
+      /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?\/.*exec$/.test(url);
+  }
+
+  async function parseResponse(res) {
+    const text = await res.text();
+    try {
+      return JSON.parse(text);
+    } catch (err) {
+      throw new Error('시트 스크립트가 JSON이 아닌 응답을 보냈습니다. 웹 앱 액세스 권한이 "모든 사용자"인지 확인해 주세요.');
+    }
+  }
+
+  async function remoteRead(url) {
+    const res = await fetch(url + (url.includes('?') ? '&' : '?') + 't=' + Date.now(), { redirect: 'follow' });
+    const json = await parseResponse(res);
+    if (!json.ok) throw new Error(json.error || '시트를 읽지 못했습니다.');
+    return json;
+  }
+
+  async function remoteWrite(url, rows, baseHash, force) {
+    const res = await fetch(url, {
+      method: 'POST',
+      redirect: 'follow',
+      // text/plain 이어야 브라우저가 사전 요청(preflight) 없이 바로 보낸다
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({ action: 'write', data: rows, baseHash: baseHash || '', force: !!force })
+    });
+    return parseResponse(res);
+  }
+
+  return {
+    TABS, HEADERS, FIELDS, CATEGORY_LABELS,
+    located, dayLabel, tripDayCount, categoryKey, foodSummary,
+    normalizeTrip, normalizeState, toRows, fromRows,
+    isValidUrl, remoteRead, remoteWrite
+  };
+});
