@@ -1,7 +1,7 @@
 // 여행 동선 플래너 — service worker
 // 앱 화면과 라이브러리를 캐시해 두어, 설치 후 오프라인에서도 열리게 한다.
 // 앱을 수정해 다시 배포할 때는 VERSION 값을 올리면 사용자 기기의 캐시가 갱신된다.
-const VERSION = 'v2';
+const VERSION = 'v3';
 const APP_CACHE = `app-${VERSION}`;
 const LIB_CACHE = `lib-${VERSION}`;
 
@@ -30,7 +30,8 @@ const LIB_HOSTS = [
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(APP_CACHE)
-      .then((cache) => cache.addAll(APP_SHELL))
+      // cache: 'reload' — 브라우저 HTTP 캐시(GitHub Pages는 10분)에 남은 옛 파일 대신 서버의 새 파일을 받는다
+      .then((cache) => cache.addAll(APP_SHELL.map((u) => new Request(u, { cache: 'reload' }))))
       .then(() => self.skipWaiting())
   );
 });
@@ -51,9 +52,10 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(req.url);
 
   // 앱 화면: 네트워크 우선(최신 버전), 오프라인이면 캐시
+  // cache: 'no-cache' — 매번 서버에 바뀌었는지 물어본다(안 바뀌었으면 304로 가볍게 끝남)
   if (req.mode === 'navigate') {
     event.respondWith(
-      fetch(req)
+      fetch(req, { cache: 'no-cache' })
         .then((res) => {
           const copy = res.clone();
           caches.open(APP_CACHE).then((c) => c.put('./index.html', copy));
