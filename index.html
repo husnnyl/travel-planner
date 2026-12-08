@@ -144,6 +144,15 @@
       -webkit-user-select: none !important;
       user-select: none !important;
     }
+    /* 휴대폰: 편집 안내 줄은 고정된 Day 탭 바로 아래에 붙는다 (컴퓨터는 목록만 스크롤되므로 맨 위) */
+    .edit-top-bar {
+      top: var(--tabs-h, 0px);
+    }
+    @media (min-width: 768px) {
+      .edit-top-bar {
+        top: 0;
+      }
+    }
     .hide-scrollbar::-webkit-scrollbar {
       display: none;
     }
@@ -254,18 +263,12 @@
 
       <!-- 휴대폰에서는 이 안이 통째로 스크롤, 컴퓨터에서는 장소 목록만 스크롤 -->
       <div id="routeScroll" class="flex-1 min-h-0 flex flex-col overflow-y-auto md:overflow-hidden">
-      <!-- Day Tabs Bar -->
-      <div class="pt-2.5 pb-2 border-b border-slate-100 bg-white">
-        <div class="flex items-stretch gap-2 overflow-x-auto hide-scrollbar px-4 py-0.5 scroll-px-4" id="dayTabsContainer"></div>
-      </div>
-
-      <!-- Trip Info: flights & lodging -->
-      <div id="tripInfoSection" class="hidden border-b border-slate-100 bg-white">
-        <button id="tripInfoToggle" type="button" class="w-full px-4 py-2 flex items-center justify-between gap-2 text-xs text-slate-600 hover:bg-slate-50 transition">
-          <span id="tripInfoSummary" class="font-semibold truncate"></span>
-          <i id="tripInfoChevron" data-lucide="chevron-down" class="w-4 h-4 text-slate-400 shrink-0"></i>
+      <!-- Day 탭: 목록을 내려도 위에 고정 / 오른쪽 작은 버튼 = 항공편·숙소 -->
+      <div id="dayTabsBar" class="sticky top-0 z-[60] flex-none flex items-stretch pt-2.5 pb-2 border-b border-slate-100 bg-white">
+        <div class="flex-1 min-w-0 flex items-stretch gap-2 overflow-x-auto hide-scrollbar px-4 py-0.5 scroll-px-4" id="dayTabsContainer"></div>
+        <button id="tripInfoBtn" type="button" class="hidden shrink-0 self-center mr-3 -ml-1 w-9 h-9 items-center justify-center rounded-xl border border-slate-200 bg-white text-sky-600 hover:bg-sky-50 hover:border-sky-200 transition" title="항공편·숙소" aria-label="항공편·숙소 보기">
+          <i data-lucide="plane" class="w-4 h-4"></i>
         </button>
-        <div id="tripInfoBody" class="hidden px-4 pb-3 space-y-2"></div>
       </div>
 
       <!-- Places Timeline List -->
@@ -403,6 +406,19 @@
           <button type="submit" class="px-4 py-2 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-xl">옮기기</button>
         </div>
       </form>
+    </div>
+  </div>
+
+  <!-- 항공편·숙소 -->
+  <div id="tripInfoModal" class="hidden fixed inset-0 z-[1000] bg-slate-900/50 flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-2xl w-full max-w-sm border border-slate-200 max-h-[85vh] flex flex-col">
+      <div class="flex items-center justify-between gap-2 px-5 pt-4 pb-2">
+        <h3 class="text-base font-bold text-slate-900">항공편·숙소</h3>
+        <button id="closeTripInfoBtn" type="button" class="p-1.5 -mr-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-lg" aria-label="닫기">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+      <div id="tripInfoBody" class="px-5 pb-5 space-y-2 overflow-y-auto"></div>
     </div>
   </div>
 
@@ -1210,11 +1226,9 @@
       const tripEndInput = document.getElementById('tripEndInput');
       const cancelTitleModalBtn = document.getElementById('cancelTitleModalBtn');
 
-      const tripInfoSection = document.getElementById('tripInfoSection');
-      const tripInfoToggle = document.getElementById('tripInfoToggle');
-      const tripInfoSummary = document.getElementById('tripInfoSummary');
+      const tripInfoBtn = document.getElementById('tripInfoBtn');
+      const tripInfoModal = document.getElementById('tripInfoModal');
       const tripInfoBody = document.getElementById('tripInfoBody');
-      let tripInfoOpen = false;
 
       const syncBtn = document.getElementById('syncBtn');
       const moreMenuBtn = document.getElementById('moreMenuBtn');
@@ -2478,7 +2492,7 @@
         const n = editSelected.size;
         const all = places.every((p) => editSelected.has(p.id));
         const bar = document.createElement('div');
-        bar.className = 'sticky top-0 z-40 mb-1.5 flex items-center gap-2 pl-1.5 pr-1.5 py-1.5 rounded-xl bg-white/95 backdrop-blur border border-slate-200 shadow-sm';
+        bar.className = 'edit-top-bar sticky z-40 mb-1.5 flex items-center gap-2 pl-1.5 pr-1.5 py-1.5 rounded-xl bg-white/95 backdrop-blur border border-slate-200 shadow-sm';
         bar.innerHTML = `
           <button type="button" data-edit="all" class="shrink-0 inline-flex items-center gap-2 px-1.5 py-1 rounded-lg hover:bg-slate-50 text-xs font-semibold text-slate-700">
             ${checkBoxHtml(all)}전체
@@ -2664,6 +2678,11 @@
         r.slot = boxes[r.from].height + 4; // 4px = 목록의 행 간격(space-y-1)
         const header = document.querySelector('header');
         r.viewTop = r.isDocScroll && header ? header.getBoundingClientRect().bottom : 0;
+        // 목록 위·아래를 덮는 고정 줄만큼은 화면 가장자리로 친다
+        const tabsBar = document.getElementById('dayTabsBar');
+        const editBar = placesListContainer.querySelector('.edit-top-bar');
+        r.padTop = (tabsBar && r.scroller.contains(tabsBar) ? tabsBar.offsetHeight : 0) + (editBar ? editBar.offsetHeight : 0);
+        r.padBottom = editActionBar.classList.contains('hidden') ? 0 : editActionBar.offsetHeight;
         const sel = window.getSelection && window.getSelection();
         if (sel) sel.removeAllRanges();
         r.row.classList.add('reorder-active');
@@ -2687,7 +2706,8 @@
         const r = reorder;
         if (!r) return;
         // 화면 위·아래 가장자리로 끌면 목록을 스크롤한다
-        const view = r.isDocScroll ? { top: r.viewTop, bottom: window.innerHeight } : r.scroller.getBoundingClientRect();
+        const box = r.isDocScroll ? { top: r.viewTop, bottom: window.innerHeight } : r.scroller.getBoundingClientRect();
+        const view = { top: box.top + r.padTop, bottom: box.bottom - r.padBottom };
         const edge = 60;
         let over = 0;
         if (r.lastY < view.top + edge) over = r.lastY - (view.top + edge);
@@ -3262,17 +3282,14 @@
         const trip = getActiveTrip();
         const flights = (trip && trip.flights) || [];
         const lodgings = (trip && trip.lodgings) || [];
-        if (!flights.length && !lodgings.length) {
-          tripInfoSection.classList.add('hidden');
+        const has = flights.length > 0 || lodgings.length > 0;
+        tripInfoBtn.classList.toggle('hidden', !has);
+        tripInfoBtn.classList.toggle('inline-flex', has);
+        if (!has) {
+          tripInfoModal.classList.add('hidden');
+          tripInfoBody.innerHTML = '';
           return;
         }
-        tripInfoSection.classList.remove('hidden');
-        const parts = [];
-        if (flights.length) parts.push(`✈️ 항공편 ${flights.length}`);
-        if (lodgings.length) parts.push(`🏨 숙소 ${lodgings.length}`);
-        tripInfoSummary.textContent = parts.join(' · ');
-        tripInfoBody.classList.toggle('hidden', !tripInfoOpen);
-        document.getElementById('tripInfoChevron').style.transform = tripInfoOpen ? 'rotate(180deg)' : '';
 
         const flightHtml = flights.map((f) => {
           const route = [f.depTime, f.from].filter(Boolean).join(' ') + (f.to || f.arrTime ? ' → ' + [f.arrTime, f.to].filter(Boolean).join(' ') : '');
@@ -3306,9 +3323,13 @@
         tripInfoBody.innerHTML = flightHtml + lodgingHtml;
       }
 
-      tripInfoToggle.addEventListener('click', () => {
-        tripInfoOpen = !tripInfoOpen;
+      tripInfoBtn.addEventListener('click', () => {
         renderTripInfo();
+        tripInfoModal.classList.remove('hidden');
+      });
+      document.getElementById('closeTripInfoBtn').addEventListener('click', () => tripInfoModal.classList.add('hidden'));
+      tripInfoModal.addEventListener('click', (e) => {
+        if (e.target === tripInfoModal) tripInfoModal.classList.add('hidden');
       });
 
       // ---- Sync status & sheet modal ----
@@ -3650,6 +3671,15 @@
       syncHeaderHeight();
       if ('ResizeObserver' in window) new ResizeObserver(syncHeaderHeight).observe(appHeader);
       else window.addEventListener('resize', syncHeaderHeight);
+
+      // 고정된 Day 탭 높이 → 편집 안내 줄이 그 아래에 붙게
+      const dayTabsBar = document.getElementById('dayTabsBar');
+      const syncTabsHeight = () => {
+        document.documentElement.style.setProperty('--tabs-h', dayTabsBar.offsetHeight + 'px');
+      };
+      syncTabsHeight();
+      if ('ResizeObserver' in window) new ResizeObserver(syncTabsHeight).observe(dayTabsBar);
+      else window.addEventListener('resize', syncTabsHeight);
 
       // Boot
       window.addEventListener('load', () => {
