@@ -1,7 +1,7 @@
 // Trip Planner — service worker
 // 앱 화면과 라이브러리를 캐시해 두어, 설치 후 오프라인에서도 열리게 한다.
 // 앱을 수정해 다시 배포할 때는 VERSION 값을 올리면 사용자 기기의 캐시가 갱신된다.
-const VERSION = 'v7';
+const VERSION = 'v8';
 const APP_CACHE = `app-${VERSION}`;
 const LIB_CACHE = `lib-${VERSION}`;
 
