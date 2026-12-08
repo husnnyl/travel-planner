@@ -279,7 +279,7 @@
     </section>
 
     <!-- Itinerary Panel (Bottom on mobile, Left sidebar on desktop) -->
-    <aside class="flex-1 min-h-0 md:flex-none w-full md:w-[400px] lg:w-[430px] md:h-full bg-white md:border-r border-slate-200 flex flex-col">
+    <aside class="relative flex-1 min-h-0 md:flex-none w-full md:w-[400px] lg:w-[430px] md:h-full bg-white md:border-r border-slate-200 flex flex-col">
       <!-- 휴대폰: 지도/경로 경계 손잡이 (끌거나 눌러서 지도 1/3 ↔ 2/3) -->
       <button id="splitHandle" type="button" class="md:hidden relative z-[460] flex-none w-full h-6 flex items-center justify-center bg-white border-t border-slate-200 shadow-[0_-4px_12px_rgba(15,23,42,0.08)] cursor-row-resize" aria-label="지도 크게 보기" title="끌거나 눌러서 지도 크기 바꾸기">
         <span class="w-10 h-1.5 rounded-full bg-slate-300"></span>
@@ -325,20 +325,13 @@
       </div>
 
       <!-- Places Timeline List -->
-      <div id="placesListContainer" class="flex-1 md:overflow-y-auto md:min-h-[260px] px-4 py-3 space-y-1 bg-slate-50/40"></div>
+      <div id="placesListContainer" class="flex-1 md:overflow-y-auto md:min-h-[260px] px-4 pt-3 pb-24 space-y-1 bg-slate-50/40"></div>
       </div>
 
-      <!-- Bottom Action Footer -->
-      <div class="flex-none p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] bg-white border-t border-slate-200 flex items-center gap-2">
-        <button id="openAddModalBtn" type="button" class="flex-1 inline-flex items-center justify-center gap-1.5 px-4 py-2.5 bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold rounded-xl shadow-sm transition">
-          <i data-lucide="plus" class="w-4 h-4"></i>
-          <span>장소 추가</span>
-        </button>
-        <button id="quickPickBtn" type="button" class="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm font-semibold rounded-xl transition" title="지도를 클릭해서 바로 핀 추가">
-          <i data-lucide="crosshair" class="w-4 h-4 text-blue-600"></i>
-          <span>지도 찍기</span>
-        </button>
-      </div>
+      <!-- 장소 추가: 오른쪽 아래 둥근 + 버튼 -->
+      <button id="openAddModalBtn" type="button" class="absolute z-[450] right-4 bottom-[max(1rem,env(safe-area-inset-bottom))] w-14 h-14 rounded-full bg-blue-600 hover:bg-blue-700 active:scale-95 text-white shadow-lg shadow-blue-600/30 ring-4 ring-white/70 flex items-center justify-center transition" title="장소 추가" aria-label="장소 추가">
+        <i data-lucide="plus" class="w-7 h-7" stroke-width="2.5"></i>
+      </button>
     </aside>
   </main>
 
@@ -1216,6 +1209,7 @@
       let toastTimer = null;
       let reorder = null;            // 끌어서 순서 바꾸는 중인 상태
       let suppressCardClick = false; // 끌기를 마친 직후의 click 은 카드 선택으로 치지 않는다
+      let routeEditMode = false;     // [편집]을 눌렀을 때만 동선 장소의 순서를 바꿀 수 있다
       let movingPlaceId = null;      // '다른 날로' 창에서 옮기는 장소
 
       // Leaflet objects
@@ -1254,7 +1248,6 @@
       const toggleDistBtn = document.getElementById('toggleDistBtn');
       const toggleStyleBtn = document.getElementById('toggleStyleBtn');
       const openAddModalBtn = document.getElementById('openAddModalBtn');
-      const quickPickBtn = document.getElementById('quickPickBtn');
 
       // Modals
       const placeModal = document.getElementById('placeModal');
@@ -2272,7 +2265,7 @@
       function openTrip(id) {
         const changed = id !== state.activeTripId;
         state.activeTripId = id;
-        if (changed) selectedPlaceId = null;
+        if (changed) { selectedPlaceId = null; routeEditMode = false; }
         saveState();
         hideTripList();
         if (!(history.state && history.state.tp === 'trip')) history.pushState({ tp: 'trip' }, '');
@@ -2439,7 +2432,7 @@
                 <i data-lucide="map-pin-plus" class="w-6 h-6"></i>
               </div>
               <p class="text-sm font-semibold text-slate-800">아직 등록된 장소가 없어요</p>
-              <p class="text-xs text-slate-500 mt-1 leading-relaxed">아래 <strong>장소 추가</strong>로 검색하거나,<br/><strong>지도 찍기</strong>를 눌러 지도에 바로 핀을 꽂아보세요.</p>
+              <p class="text-xs text-slate-500 mt-1 leading-relaxed">오른쪽 아래 <strong>+</strong> 버튼으로 검색하거나,<br/>지도 오른쪽 위 <strong>핀 버튼</strong>을 눌러 지도에 바로 핀을 꽂아보세요.</p>
             </div>
           `;
           if (window.lucide) lucide.createIcons();
@@ -2448,6 +2441,30 @@
 
         const routePlaces = places.filter((p) => !p.excludeFromRoute);
         const candidatePlaces = places.filter((p) => p.excludeFromRoute);
+
+        // 동선 순서 [편집] / 편집 중 안내 + [완료]
+        if (routePlaces.length < 2) routeEditMode = false;
+        if (routePlaces.length >= 2) {
+          const bar = document.createElement('div');
+          if (routeEditMode) {
+            bar.className = 'sticky top-0 z-40 mb-2 flex items-center gap-2 pl-3 pr-1.5 py-1.5 rounded-xl bg-blue-600 text-white shadow-md shadow-blue-600/25';
+            bar.innerHTML = `
+              <i data-lucide="arrow-up-down" class="w-4 h-4 shrink-0 opacity-90"></i>
+              <span class="flex-1 min-w-0 text-xs font-medium leading-snug break-keep">왼쪽 손잡이를 끌거나 ▲▼ 버튼으로 순서를 바꾸세요</span>
+              <button type="button" data-route-edit class="shrink-0 px-3.5 py-1.5 text-xs font-bold bg-white text-blue-700 hover:bg-blue-50 rounded-lg transition">완료</button>
+            `;
+          } else {
+            bar.className = 'flex items-center justify-between gap-2 mb-1.5';
+            bar.innerHTML = `
+              <span class="text-[11px] font-semibold text-slate-400">방문 순서</span>
+              <button type="button" data-route-edit class="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold text-slate-600 bg-white border border-slate-200 hover:border-blue-300 hover:text-blue-700 rounded-lg transition" title="장소 순서 바꾸기">
+                <i data-lucide="arrow-up-down" class="w-3.5 h-3.5"></i>편집
+              </button>
+            `;
+          }
+          bar.querySelector('[data-route-edit]').addEventListener('click', () => setRouteEditMode(!routeEditMode));
+          placesListContainer.appendChild(bar);
+        }
 
         routePlaces.forEach((place, idx) => {
           const cat = CATEGORIES[place.category] || CATEGORIES.attraction;
@@ -2464,10 +2481,12 @@
           }`;
 
           card.innerHTML = `
-            <div class="drag-handle self-stretch shrink-0 flex flex-col items-center gap-1.5 -my-3 -ml-3 py-3 pl-3 pr-1 rounded-l-2xl" title="끌어서 순서 바꾸기">
+            ${routeEditMode ? `
+            <div class="drag-handle self-stretch shrink-0 flex flex-col items-center gap-1.5 -my-3 -ml-3 py-3 pl-3 pr-1.5 rounded-l-2xl bg-blue-50/80 border-r border-blue-100" title="끌어서 순서 바꾸기">
               <span class="w-6 h-6 mt-0.5 rounded-full text-white text-xs font-bold flex items-center justify-center shadow-xs" style="background-color:${cat.color};">${idx + 1}</span>
-              <i data-lucide="grip-vertical" class="w-4 h-4 text-slate-400"></i>
-            </div>
+              <i data-lucide="grip-vertical" class="w-4 h-4 text-blue-500"></i>
+            </div>` : `
+            <span class="w-6 h-6 mt-0.5 shrink-0 rounded-full text-white text-xs font-bold flex items-center justify-center shadow-xs" style="background-color:${cat.color};">${idx + 1}</span>`}
             <div class="flex-1 min-w-0">
               <div class="flex items-start justify-between gap-2">
                 <div class="min-w-0">
@@ -2476,12 +2495,13 @@
                   ${place.category === 'food' ? `<button type="button" data-action="exclude" class="ml-1 mt-0.5 px-1.5 py-0.5 text-[11px] font-semibold bg-white text-orange-700 border border-orange-200 hover:bg-orange-50 rounded-md transition" title="화살표 동선에서 빼고 맛집 후보로 돌려놓기">맛집 후보로</button>` : ''}
                 </div>
                 <div class="flex items-center gap-0.5 shrink-0">
-                  <button type="button" data-action="up" data-idx="${idx}" ${idx === 0 ? 'disabled' : ''} class="p-1 text-slate-400 hover:text-blue-600 disabled:opacity-25 rounded-md" title="위로 이동">
+                  ${routeEditMode ? `
+                  <button type="button" data-action="up" data-idx="${idx}" ${idx === 0 ? 'disabled' : ''} class="p-1 text-blue-600 bg-blue-50 hover:bg-blue-100 disabled:opacity-25 rounded-md" title="위로 이동">
                     <i data-lucide="chevron-up" class="w-4 h-4"></i>
                   </button>
-                  <button type="button" data-action="down" data-idx="${idx}" ${idx === routePlaces.length - 1 ? 'disabled' : ''} class="p-1 text-slate-400 hover:text-blue-600 disabled:opacity-25 rounded-md" title="아래로 이동">
+                  <button type="button" data-action="down" data-idx="${idx}" ${idx === routePlaces.length - 1 ? 'disabled' : ''} class="p-1 text-blue-600 bg-blue-50 hover:bg-blue-100 disabled:opacity-25 rounded-md" title="아래로 이동">
                     <i data-lucide="chevron-down" class="w-4 h-4"></i>
-                  </button>
+                  </button>` : ''}
                   <button type="button" data-action="edit" data-id="${place.id}" class="p-1 text-slate-400 hover:text-slate-700 rounded-md" title="수정">
                     <i data-lucide="pencil" class="w-3.5 h-3.5"></i>
                   </button>
@@ -2522,17 +2542,19 @@
             });
           });
 
-          // 순서 바꾸기: 손잡이는 손가락·마우스 모두 바로 끌기, 마우스는 카드 아무 곳이나 끌어도 됨
-          card.querySelector('.drag-handle').addEventListener('pointerdown', (e) => {
-            if (e.button !== 0) return;
-            e.preventDefault();
-            beginReorder(e, row, idx, 0);
-          });
-          card.addEventListener('pointerdown', (e) => {
-            if (e.pointerType !== 'mouse' || e.button !== 0 || reorder) return;
-            if (e.target.closest('button, a, .drag-handle')) return;
-            beginReorder(e, row, idx, 6);
-          });
+          // 순서 바꾸기 ([편집] 중에만): 손잡이는 손가락·마우스 모두 바로 끌기, 마우스는 카드 아무 곳이나 끌어도 됨
+          if (routeEditMode) {
+            card.querySelector('.drag-handle').addEventListener('pointerdown', (e) => {
+              if (e.button !== 0) return;
+              e.preventDefault();
+              beginReorder(e, row, idx, 0);
+            });
+            card.addEventListener('pointerdown', (e) => {
+              if (e.pointerType !== 'mouse' || e.button !== 0 || reorder) return;
+              if (e.target.closest('button, a, .drag-handle')) return;
+              beginReorder(e, row, idx, 6);
+            });
+          }
 
           row.appendChild(card);
 
@@ -2675,6 +2697,11 @@
         saveState();
         renderAll(false);
         showToast(`'${target.name}'을(를) 맛집 후보로 돌려놓았어요.`);
+      }
+
+      function setRouteEditMode(on) {
+        routeEditMode = !!on;
+        renderPlacesList();
       }
 
       function movePlace(fromIdx, toIdx) {
@@ -3165,10 +3192,6 @@
       });
 
       pickOnMapBtn.addEventListener('click', () => setPickMode(!pickMode));
-      quickPickBtn.addEventListener('click', () => {
-        setPickMode(true);
-        window.scrollTo({ top: 0, behavior: 'smooth' });
-      });
       cancelPickBtn.addEventListener('click', () => setPickMode(false));
 
       fitBoundsBtn.addEventListener('click', () => renderMap(true));
