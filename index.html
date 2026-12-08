@@ -153,6 +153,31 @@
         top: 0;
       }
     }
+    /* 내 여행기록 지도 */
+    .travel-pin {
+      width: 18px;
+      height: 18px;
+      border-radius: 9999px;
+      border: 3px solid #fff;
+      box-shadow: 0 1px 5px rgba(15, 23, 42, 0.4);
+    }
+    .leaflet-tooltip.travel-tip {
+      padding: 3px 8px;
+      border: 0;
+      border-radius: 8px;
+      box-shadow: 0 2px 8px rgba(15, 23, 42, 0.2);
+      font-size: 11px;
+      line-height: 1.35;
+      color: #475569;
+      white-space: nowrap;
+    }
+    .leaflet-tooltip.travel-tip b {
+      font-size: 12px;
+      color: #0f172a;
+    }
+    .leaflet-tooltip.travel-tip::before {
+      display: none;
+    }
     .hide-scrollbar::-webkit-scrollbar {
       display: none;
     }
@@ -565,6 +590,24 @@
     </div>
     <div class="flex-1 min-h-0 overflow-y-auto">
       <div id="tripListBody" class="max-w-xl mx-auto px-4 pb-[max(1.5rem,env(safe-area-inset-bottom))]"></div>
+    </div>
+  </div>
+
+  <!-- 내 여행기록 지도: 다녀온 도시를 핀으로 -->
+  <div id="travelMapView" class="hidden fixed inset-0 z-[950] bg-white flex-col">
+    <div class="flex-none h-14 px-1 flex items-center gap-1 border-b border-slate-100">
+      <button id="travelMapBackBtn" type="button" class="shrink-0 w-10 h-10 inline-flex items-center justify-center text-slate-700 hover:bg-slate-100 rounded-xl transition" title="내 여행 목록으로" aria-label="내 여행 목록으로">
+        <i data-lucide="chevron-left" class="w-6 h-6"></i>
+      </button>
+      <h2 class="flex-1 text-center text-base font-bold text-slate-900">내 여행기록</h2>
+      <span class="shrink-0 w-10"></span>
+    </div>
+    <div class="flex-1 min-h-0 flex flex-col md:flex-row-reverse">
+      <div id="travelMap" class="relative z-0 flex-1 min-h-0 bg-slate-100"></div>
+      <div class="flex-none h-[42%] md:h-auto md:w-[360px] border-t md:border-t-0 md:border-r border-slate-200 overflow-y-auto">
+        <p id="travelMapSummary" class="px-4 pt-3 pb-1 text-xs text-slate-500"></p>
+        <div id="travelMapList" class="px-2 pb-[max(1rem,env(safe-area-inset-bottom))]"></div>
+      </div>
     </div>
   </div>
 
@@ -1516,7 +1559,8 @@
       }
 
       function dayLabelOf(trip, day) {
-        if (trip && trip.startDate && Number.isFinite(day.n)) return SheetSync.dayLabel(trip, day.n);
+        const d = dayDateOf(trip, day);
+        if (d) return `Day ${dayNumberOf(trip, day)} (${fmtYMD(d)})`;
         return day.label || 'Day ' + day.n;
       }
 
@@ -2060,13 +2104,29 @@
       }
 
       // '2026-12-24' ~ '2026-12-28' → '2026.12.24 - 12.28' (해가 바뀌면 끝 날짜에도 연도)
-      function tripDateRange(trip) {
-        const a = /^(\d{4})-(\d{2})-(\d{2})/.exec(trip.startDate || '');
+      // ---- 날짜 표시: 앱 안에서는 모두 YYYY.MM.DD. ----
+      function parseYMD(v) {
+        const m = /(\d{4})\D+(\d{1,2})\D+(\d{1,2})/.exec(v || '');
+        const d = m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])) : null;
+        return d && !Number.isNaN(d.getTime()) ? d : null;
+      }
+      function fmtYMD(d) {
+        return `${d.getFullYear()}.${String(d.getMonth() + 1).padStart(2, '0')}.${String(d.getDate()).padStart(2, '0')}.`;
+      }
+      // '2026-12-24' → '2026.12.24.', '2026-12-24 16:00' → '2026.12.24. 16:00' (날짜가 아니면 그대로)
+      function fmtDateText(v) {
+        const str = String(v || '');
+        const m = /^\s*(\d{4})[-./](\d{1,2})[-./](\d{1,2})\.?(.*)$/.exec(str);
+        if (!m) return str;
+        return `${m[1]}.${m[2].padStart(2, '0')}.${m[3].padStart(2, '0')}.${m[4] ? ' ' + m[4].trim() : ''}`.trim();
+      }
+      function fmtRange(a, b) {
         if (!a) return '날짜 미정';
-        const start = `${a[1]}.${Number(a[2])}.${Number(a[3])}`;
-        const b = /^(\d{4})-(\d{2})-(\d{2})/.exec(trip.endDate || '');
-        if (!b || trip.endDate.slice(0, 10) === trip.startDate.slice(0, 10)) return start;
-        return `${start} - ${b[1] !== a[1] ? b[1] + '.' : ''}${Number(b[2])}.${Number(b[3])}`;
+        return b && b > a ? `${fmtYMD(a)} – ${fmtYMD(b)}` : fmtYMD(a);
+      }
+
+      function tripDateRange(trip) {
+        return fmtRange(parseYMD(trip.startDate), parseYMD(trip.endDate));
       }
 
       // 여행 대표 이미지로 쓸 수 있는 값: 앱에서 고른 사진(data:image/…) 또는 https 주소
@@ -2147,9 +2207,6 @@
             <div class="flex items-center gap-4 px-2 py-2.5 rounded-2xl transition hover:bg-slate-50 ${active ? 'bg-blue-50/70' : ''}">
               <button type="button" data-image-trip="${escapeHtml(t.id)}" class="relative shrink-0 rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500" title="여행 이미지 바꾸기" aria-label="${escapeHtml(t.title)} 이미지 바꾸기">
                 ${tripThumbHtml(t)}
-                <span class="absolute -right-1 -bottom-1 w-6 h-6 rounded-full bg-white text-slate-600 shadow ring-1 ring-black/10 flex items-center justify-center">
-                  <i data-lucide="camera" class="w-3.5 h-3.5"></i>
-                </span>
               </button>
               <button type="button" data-trip-id="${escapeHtml(t.id)}" class="min-w-0 flex-1 flex items-center gap-3 text-left self-stretch">
                 <span class="min-w-0 flex-1">
@@ -2163,8 +2220,17 @@
         const section = (title, list) => list.length
           ? `<h3 class="mt-6 mb-1.5 px-2 text-[15px] font-bold text-slate-900">${title}</h3><div class="space-y-0.5">${list.map(row).join('')}</div>`
           : '';
+        const mapCard = `
+          <button type="button" data-travel-map class="mt-4 w-full flex items-center gap-3 px-3.5 py-3 rounded-2xl bg-gradient-to-r from-blue-50 to-sky-50 border border-blue-100 hover:border-blue-200 text-left transition">
+            <span class="shrink-0 w-10 h-10 rounded-xl bg-white text-blue-600 shadow-sm flex items-center justify-center"><i data-lucide="map" class="w-5 h-5"></i></span>
+            <span class="min-w-0 flex-1">
+              <span class="block text-sm font-bold text-slate-900">내 여행기록 지도로 보기</span>
+              <span class="block text-xs text-slate-500">다녀온 도시와 방문 기간을 지도에서</span>
+            </span>
+            <i data-lucide="chevron-right" class="w-5 h-5 text-slate-400 shrink-0"></i>
+          </button>`;
         tripListBody.innerHTML = state.trips.length
-          ? section('다가오는 여행', upcoming) + section('지난 여행', past) + section('날짜 미정', undated)
+          ? mapCard + section('다가오는 여행', upcoming) + section('지난 여행', past) + section('날짜 미정', undated)
           : '<p class="mt-16 text-center text-sm text-slate-500">아직 여행이 없어요. 오른쪽 위 + 로 새 여행을 만들어 보세요.</p>';
       }
 
@@ -2300,20 +2366,14 @@
         deleteTripBtn.title = state.trips.length <= 1 ? '마지막 남은 여행은 삭제할 수 없어요' : '';
       }
 
-      // '2026.12.24(목) – 12.28(월) · 4박 5일'
+      // '2026.12.24. – 2026.12.28. · 4박 5일'
       function headerDatesText(trip) {
-        const ymd = (v) => {
-          const m = /(\d{4})\D+(\d{1,2})\D+(\d{1,2})/.exec(v || '');
-          const d = m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])) : null;
-          return d && !Number.isNaN(d.getTime()) ? d : null;
-        };
-        const a = ymd(trip.startDate);
+        const a = parseYMD(trip.startDate);
         if (!a) return '';
-        const fmt = (d, withYear) => `${withYear ? d.getFullYear() + '.' : ''}${d.getMonth() + 1}.${d.getDate()}(${WEEKDAY_SHORT[d.getDay()]})`;
-        const b = ymd(trip.endDate);
-        if (!b || b <= a) return fmt(a, true);
+        const b = parseYMD(trip.endDate);
+        if (!b || b <= a) return fmtYMD(a);
         const nights = Math.round((b - a) / 86400000);
-        return `${fmt(a, true)} – ${fmt(b, b.getFullYear() !== a.getFullYear())} · ${nights}박 ${nights + 1}일`;
+        return `${fmtRange(a, b)} · ${nights}박 ${nights + 1}일`;
       }
 
       function renderPlacesList() {
@@ -2976,6 +3036,10 @@
         if (getActiveTrip()) openTrip(state.activeTripId);
       });
       tripListBody.addEventListener('click', (e) => {
+        if (e.target.closest('[data-travel-map]')) {
+          openTravelMap();
+          return;
+        }
         const imageBtn = e.target.closest('[data-image-trip]');
         if (imageBtn) {
           openTripImageModal(imageBtn.dataset.imageTrip);
@@ -2984,6 +3048,247 @@
         const btn = e.target.closest('[data-trip-id]');
         if (btn) openTrip(btn.dataset.tripId);
       });
+
+
+      // ---- 내 여행기록 지도 ----
+      // 여행마다 동선 장소(좌표 있는 것)를 25km 안쪽끼리 묶어 '도시'로 보고, 그 장소가 있는 Day 날짜로 방문 기간을 낸다.
+      // 도시 이름은 오픈스트리트맵(Nominatim)에 묶음 가운데 좌표로 물어 한글로 받고, 이 기기에 기억해 둔다.
+      const travelMapView = document.getElementById('travelMapView');
+      const travelMapEl = document.getElementById('travelMap');
+      const travelMapList = document.getElementById('travelMapList');
+      const travelMapSummary = document.getElementById('travelMapSummary');
+      const CITY_CACHE_KEY = 'trip_planner_city_names';
+      const CITY_RADIUS_M = 25000;
+      const TRAVEL_COLORS = { past: '#2563eb', upcoming: '#f59e0b', undated: '#94a3b8' };
+      let travelMap = null;
+      let travelLayer = null;
+      let travelCities = [];
+      let travelMarkers = [];
+      let cityLookupRunning = false;
+
+      const travelMapOpen = () => !travelMapView.classList.contains('hidden');
+
+      function loadCityCache() {
+        try { return JSON.parse(localStorage.getItem(CITY_CACHE_KEY) || '{}') || {}; } catch (err) { return {}; }
+      }
+      function saveCityCache(c) {
+        try { localStorage.setItem(CITY_CACHE_KEY, JSON.stringify(c)); } catch (err) { /* ignore */ }
+      }
+      const cityKey = (c) => `${c.lat.toFixed(2)},${c.lng.toFixed(2)}`;
+      const flagOf = (cc) => (/^[a-z]{2}$/i.test(cc || '') ? cc.toUpperCase().replace(/./g, (ch) => String.fromCodePoint(127397 + ch.charCodeAt(0))) : '');
+
+      function buildTravelCities() {
+        const today = parseYMD(localDateStr(new Date()));
+        const groups = [];
+        state.trips.forEach((trip) => {
+          (trip.days || []).forEach((day) => {
+            const date = dayDateOf(trip, day);
+            (day.places || []).forEach((p) => {
+              if (p.excludeFromRoute || !SheetSync.located(p)) return;
+              let g = groups.find((x) => haversineMeters(x.lat, x.lng, p.lat, p.lng) < CITY_RADIUS_M);
+              if (!g) {
+                g = { lat: p.lat, lng: p.lng, sumLat: 0, sumLng: 0, n: 0, firstPlace: p.name, visits: new Map() };
+                groups.push(g);
+              }
+              g.sumLat += p.lat;
+              g.sumLng += p.lng;
+              g.n += 1;
+              g.lat = g.sumLat / g.n;
+              g.lng = g.sumLng / g.n;
+              if (!g.visits.has(trip.id)) g.visits.set(trip.id, { trip, dates: [] });
+              if (date) g.visits.get(trip.id).dates.push(date);
+            });
+          });
+        });
+
+        // 한 도시에만 머문 여행은 여행 전체 기간을 그 도시의 방문 기간으로
+        const citiesPerTrip = {};
+        groups.forEach((g) => g.visits.forEach((v, id) => { citiesPerTrip[id] = (citiesPerTrip[id] || 0) + 1; }));
+
+        const cache = loadCityCache();
+        const cities = [];
+        groups.forEach((g) => {
+          const named = cache[cityKey(g)];
+          const visits = [...g.visits.values()].map((v) => {
+            const ds = v.dates.slice().sort((a, b) => a - b);
+            let start = ds[0] || null;
+            let end = ds[ds.length - 1] || null;
+            const tripStart = parseYMD(v.trip.startDate);
+            if (citiesPerTrip[v.trip.id] === 1 && tripStart) {
+              start = tripStart;
+              end = parseYMD(v.trip.endDate) || tripStart;
+            }
+            // 이미 시작한 여행(다녀왔거나 여행 중)은 '다녀온 곳', 아직 안 간 곳은 '예정'
+            const status = !start ? 'undated' : start <= today ? 'past' : 'upcoming';
+            return { trip: v.trip, start, end, status };
+          });
+          // 같은 이름의 도시(넓은 도시를 두 묶음으로 나눈 경우)는 하나로 합친다
+          const same = named && named.name && cities.find((c) => c.name === named.name && c.cc === named.cc);
+          if (same) {
+            same.visits.push(...visits);
+            return;
+          }
+          cities.push({
+            key: cityKey(g), lat: g.lat, lng: g.lng,
+            name: named ? named.name : '',
+            failed: !!(named && !named.name),
+            country: named ? named.country : '',
+            cc: named ? named.cc : '',
+            fallback: g.firstPlace,
+            visits
+          });
+        });
+        cities.forEach((c) => {
+          c.visits.sort((a, b) => (b.start || 0) - (a.start || 0));
+          c.status = c.visits.some((v) => v.status === 'past') ? 'past' : c.visits.some((v) => v.status === 'upcoming') ? 'upcoming' : 'undated';
+          c.latest = c.visits.find((v) => v.start) || c.visits[0];
+        });
+        // 최근에 간(갈) 곳이 위로, 날짜 없는 곳은 맨 아래
+        cities.sort((a, b) => ((b.latest && b.latest.start) || 0) - ((a.latest && a.latest.start) || 0));
+        return cities;
+      }
+
+      const cityName = (c) => c.name || c.fallback || '도시';
+      const visitTag = (v) => v.status === 'upcoming' ? ' <span class="text-amber-600 font-semibold">예정</span>' : '';
+
+      function renderTravelMap(fit) {
+        travelCities = buildTravelCities();
+        const countries = new Set(travelCities.map((c) => c.cc).filter(Boolean));
+        const tripCount = new Set(travelCities.flatMap((c) => c.visits.map((v) => v.trip.id))).size;
+        travelMapSummary.textContent = travelCities.length
+          ? `도시 ${travelCities.length}곳` + (countries.size ? ` · 나라 ${countries.size}곳` : '') + ` · 여행 ${tripCount}번` + (travelCities.some((c) => !c.name) ? ' · 도시 이름 찾는 중…' : '')
+          : '아직 지도에 표시할 장소가 없어요. 여행에 장소를 추가해 보세요.';
+
+        travelMapList.innerHTML = travelCities.map((c, i) => `
+          <button type="button" data-city="${i}" class="w-full flex items-start gap-3 px-2 py-2.5 rounded-xl hover:bg-slate-50 text-left transition">
+            <span class="mt-1 w-3 h-3 shrink-0 rounded-full" style="background:${TRAVEL_COLORS[c.status]}"></span>
+            <span class="min-w-0 flex-1">
+              <span class="block text-sm font-bold text-slate-900">${flagOf(c.cc)} ${escapeHtml(cityName(c))}${c.country ? `<span class="ml-1 text-xs font-medium text-slate-400">${escapeHtml(c.country)}</span>` : ''}</span>
+              ${c.visits.map((v) => `<span class="block mt-0.5 text-xs text-slate-500">${fmtRange(v.start, v.end)}${visitTag(v)} · ${escapeHtml(v.trip.title)}</span>`).join('')}
+            </span>
+          </button>`).join('');
+
+        if (!travelMap) return;
+        travelLayer.clearLayers();
+        travelMarkers = travelCities.map((c) => {
+          const icon = L.divIcon({ className: '', iconSize: [18, 18], iconAnchor: [9, 9], popupAnchor: [0, -10], html: `<div class="travel-pin" style="background:${TRAVEL_COLORS[c.status]}"></div>` });
+          const marker = L.marker([c.lat, c.lng], { icon }).addTo(travelLayer);
+          const v = c.latest;
+          const more = c.visits.length > 1 ? ` 외 ${c.visits.length - 1}번` : '';
+          marker.bindTooltip(`<b>${escapeHtml(cityName(c))}</b><br>${v ? fmtRange(v.start, v.end) : ''}${more}`, { permanent: true, direction: 'right', offset: [10, 0], className: 'travel-tip' });
+          marker.bindPopup(`
+            <div style="min-width:190px">
+              <div style="font-weight:700;font-size:14px;color:#0f172a">${flagOf(c.cc)} ${escapeHtml(cityName(c))}</div>
+              ${c.country ? `<div style="font-size:11px;color:#94a3b8">${escapeHtml(c.country)}</div>` : ''}
+              ${c.visits.map((x) => `
+                <div style="margin-top:8px;font-size:12px;color:#334155">
+                  <div style="font-weight:600">${fmtRange(x.start, x.end)}${x.status === 'upcoming' ? ' <span style="color:#d97706">예정</span>' : ''}</div>
+                  <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;color:#64748b">
+                    <span>${escapeHtml(x.trip.title)}</span>
+                    <button type="button" data-open-trip="${escapeHtml(x.trip.id)}" style="flex:none;color:#2563eb;font-weight:600">열기</button>
+                  </div>
+                </div>`).join('')}
+            </div>`);
+          return marker;
+        });
+
+        if (fit) {
+          if (travelCities.length >= 2) {
+            travelMap.fitBounds(L.latLngBounds(travelCities.map((c) => [c.lat, c.lng])).pad(0.35), { maxZoom: 9 });
+          } else if (travelCities.length === 1) {
+            travelMap.setView([travelCities[0].lat, travelCities[0].lng], 9);
+          } else {
+            travelMap.setView([30, 120], 3);
+          }
+        }
+      }
+
+      // 이름 모르는 도시를 하나씩 물어본다 (Nominatim 이용 규칙: 1초에 한 번)
+      async function resolveCityNames() {
+        if (cityLookupRunning) return;
+        cityLookupRunning = true;
+        try {
+          for (;;) {
+            const c = buildTravelCities().find((x) => !x.name && !x.failed);
+            if (!c || !navigator.onLine) break;
+            const cache = loadCityCache();
+            try {
+              const res = await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=10&accept-language=ko&lat=${c.lat.toFixed(4)}&lon=${c.lng.toFixed(4)}`);
+              const data = res.ok ? await res.json() : null;
+              const a = (data && data.address) || {};
+              const name = a.city || a.town || a.county || a.state || a.province || (data && data.name) || '';
+              if (!name) throw new Error('no name');
+              cache[c.key] = { name, country: a.country || '', cc: (a.country_code || '').toLowerCase() };
+            } catch (err) {
+              cache[c.key] = { name: '', country: '', cc: '', failedAt: Date.now() };
+            }
+            saveCityCache(cache);
+            if (travelMapOpen()) renderTravelMap(false);
+            await new Promise((r) => setTimeout(r, 1100));
+          }
+        } finally {
+          cityLookupRunning = false;
+        }
+      }
+
+      function openTravelMap() {
+        travelMapView.classList.remove('hidden');
+        travelMapView.classList.add('flex');
+        if (!(history.state && history.state.tp === 'map')) history.pushState({ tp: 'map' }, '');
+        if (!travelMap) {
+          travelMap = L.map(travelMapEl, { zoomControl: true, worldCopyJump: true });
+          const cfg = TILE_LAYERS.street;
+          L.tileLayer(cfg.url, cfg.options).addTo(travelMap);
+          travelLayer = L.layerGroup().addTo(travelMap);
+          travelMap.on('popupopen', (e) => {
+            e.popup.getElement().querySelectorAll('[data-open-trip]').forEach((b) => {
+              b.addEventListener('click', () => {
+                closeTravelMap();
+                history.replaceState({ tp: 'trip' }, '');
+                openTrip(b.dataset.openTrip);
+              });
+            });
+          });
+        }
+        travelMap.invalidateSize();
+        renderTravelMap(true);
+        if (window.lucide) lucide.createIcons();
+        setTimeout(() => {
+          travelMap.invalidateSize();
+          renderTravelMap(true);
+        }, 60);
+        resolveCityNames();
+      }
+
+      function closeTravelMap() {
+        travelMapView.classList.add('hidden');
+        travelMapView.classList.remove('flex');
+        if (travelMap) travelMap.closePopup();
+      }
+
+      travelMapList.addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-city]');
+        if (!btn || !travelMap) return;
+        const i = Number(btn.dataset.city);
+        const c = travelCities[i];
+        if (!c) return;
+        travelMap.flyTo([c.lat, c.lng], Math.max(travelMap.getZoom(), 8), { duration: 0.6 });
+        if (travelMarkers[i]) setTimeout(() => travelMarkers[i].openPopup(), 650);
+      });
+      document.getElementById('travelMapBackBtn').addEventListener('click', () => {
+        if (history.state && history.state.tp === 'map') history.back();
+        else closeTravelMap();
+      });
+
+      // 실패해 둔 도시 이름은 하루 지나면 다시 물어본다
+      (() => {
+        const cache = loadCityCache();
+        let changed = false;
+        Object.keys(cache).forEach((k) => {
+          if (cache[k].failedAt && Date.now() - cache[k].failedAt > 24 * 60 * 60 * 1000) { delete cache[k]; changed = true; }
+        });
+        if (changed) saveCityCache(cache);
+      })();
 
       // ---- 여행 대표 이미지 ----
       let imageTripId = null;
@@ -3069,6 +3374,10 @@
       });
       window.addEventListener('popstate', (e) => {
         const tp = e.state && e.state.tp;
+        if (travelMapOpen() && tp !== 'map') {
+          closeTravelMap();
+          if (tp === 'list' && tripListOpen()) return;
+        }
         if (tp === 'list') {
           // 무언가 입력하는 중이면 뒤로가기를 무시한다
           if (reorder || document.querySelector('[id$="Modal"]:not(.hidden)')) {
@@ -3170,8 +3479,8 @@
         if (!trip || trip.days.length <= 1) return;
         const day = getActiveDay();
         openConfirmModal(
-          `${day.label} 삭제`,
-          `${day.label}에 등록된 장소 ${day.places.length}곳이 모두 삭제됩니다. 계속할까요?`,
+          `${dayLabelOf(trip, day)} 삭제`,
+          `${dayLabelOf(trip, day)}에 등록된 장소 ${day.places.length}곳이 모두 삭제됩니다. 계속할까요?`,
           () => {
             trip.days = trip.days.filter((d) => d.id !== day.id);
             trip.activeDayId = trip.days[0].id;
@@ -3341,7 +3650,7 @@
             <div class="p-2.5 rounded-xl bg-sky-50/60 border border-sky-100">
               <div class="flex items-center gap-1.5 text-xs">
                 ${f.type ? `<span class="px-1.5 py-0.5 rounded-md bg-sky-600 text-white font-semibold">${escapeHtml(f.type)}</span>` : ''}
-                <span class="font-semibold text-slate-800">${escapeHtml(f.date || '')}</span>
+                <span class="font-semibold text-slate-800">${escapeHtml(fmtDateText(f.date))}</span>
                 ${f.flightNo ? `<span class="text-slate-500 truncate">${escapeHtml(f.flightNo)}</span>` : ''}
               </div>
               ${route.trim() ? `<p class="mt-1 text-[13px] font-semibold text-slate-900">${escapeHtml(route)}</p>` : ''}
@@ -3351,7 +3660,7 @@
 
         const lodgingHtml = lodgings.map((l) => {
           const mapUrl = l.mapUrl || `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(SheetSync.located(l) ? l.lat + ',' + l.lng : (l.address || l.name))}`;
-          const stay = [l.checkIn ? `체크인 ${l.checkIn}` : '', l.checkOut ? `체크아웃 ${l.checkOut}` : ''].filter(Boolean).join(' · ');
+          const stay = [l.checkIn ? `체크인 ${fmtDateText(l.checkIn)}` : '', l.checkOut ? `체크아웃 ${fmtDateText(l.checkOut)}` : ''].filter(Boolean).join(' · ');
           return `
             <div class="p-2.5 rounded-xl bg-blue-50/60 border border-blue-100">
               <div class="flex items-start justify-between gap-2">
@@ -3391,7 +3700,7 @@
         const d = new Date(ts);
         const sameDay = d.toDateString() === new Date().toDateString();
         const hm = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
-        return sameDay ? `오늘 ${hm}` : `${d.getMonth() + 1}.${d.getDate()} ${hm}`;
+        return sameDay ? `오늘 ${hm}` : `${fmtYMD(d)} ${hm}`;
       }
 
       function renderSyncStatus() {
