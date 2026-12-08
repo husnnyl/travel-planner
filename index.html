@@ -214,6 +214,10 @@
             <i data-lucide="pencil" class="w-4 h-4 text-blue-600"></i>
             <span>여행 이름·날짜 바꾸기</span>
           </button>
+          <button id="deleteTripBtn" type="button" class="w-full flex items-center gap-2 px-3.5 py-2 text-sm text-slate-700 hover:bg-slate-50 disabled:opacity-40 disabled:hover:bg-transparent">
+            <i data-lucide="trash-2" class="w-4 h-4 text-red-500"></i>
+            <span>이 여행 삭제</span>
+          </button>
           <button id="openSheetModalBtn" type="button" class="w-full flex items-center gap-2 px-3.5 py-2 text-sm text-slate-700 hover:bg-slate-50">
             <i data-lucide="sheet" class="w-4 h-4 text-emerald-600"></i>
             <span>구글 시트 연결</span>
@@ -1195,6 +1199,7 @@
       const dayTabsContainer = document.getElementById('dayTabsContainer');
       const gmapsRouteLink = document.getElementById('gmapsRouteLink');
       const deleteDayBtn = document.getElementById('deleteDayBtn');
+      const deleteTripBtn = document.getElementById('deleteTripBtn');
       const placesListContainer = document.getElementById('placesListContainer');
       const openAddModalBtn = document.getElementById('openAddModalBtn');
       const editActionBar = document.getElementById('editActionBar');
@@ -2290,6 +2295,9 @@
 
         const dayCount = trip ? trip.days.length : 1;
         deleteDayBtn.disabled = dayCount <= 1;
+        // 여행이 하나뿐이면 지울 수 없다 (빈 앱이 되면 다음에 열 때 기본 일정이 다시 생긴다)
+        deleteTripBtn.disabled = state.trips.length <= 1;
+        deleteTripBtn.title = state.trips.length <= 1 ? '마지막 남은 여행은 삭제할 수 없어요' : '';
       }
 
       // '2026.12.24(목) – 12.28(월) · 4박 5일'
@@ -3172,6 +3180,36 @@
             renderAll(true);
             showToast('해당 날짜 일정이 삭제되었습니다.');
           }
+        );
+      });
+
+      // ---- 여행 삭제 (지금 보는 여행) ----
+      deleteTripBtn.addEventListener('click', () => {
+        moreMenu.classList.add('hidden');
+        const trip = getActiveTrip();
+        if (!trip) return;
+        if (state.trips.length <= 1) {
+          showToast('마지막 남은 여행은 삭제할 수 없어요.');
+          return;
+        }
+        const id = trip.id;
+        const title = trip.title;
+        const count = (trip.days || []).reduce((n, d) => n + (d.places || []).length, 0);
+        openConfirmModal(
+          '여행 삭제',
+          `'${title}' 여행을 삭제할까요? 일정과 장소 ${count}곳이 모두 지워지고 되돌릴 수 없어요.` + (sync.url ? ' 연결된 구글 시트에서도 지워져요.' : ''),
+          () => {
+            if (state.trips.length <= 1 || !state.trips.some((t) => t.id === id)) return;
+            state.trips = state.trips.filter((t) => t.id !== id);
+            // 다음에 볼 여행: 가장 가까운 다가오는 여행, 없으면 목록 맨 앞
+            const today = localDateStr(new Date());
+            const upcoming = state.trips
+              .filter((t) => /^\d{4}-\d{2}-\d{2}/.test(t.startDate || '') && ((t.endDate || t.startDate).slice(0, 10) >= today))
+              .sort((a, b) => (a.startDate < b.startDate ? -1 : a.startDate > b.startDate ? 1 : 0));
+            openTrip((upcoming[0] || state.trips[0]).id);
+            showToast(`'${title}' 여행을 삭제했어요.`);
+          },
+          { okText: '삭제' }
         );
       });
 
