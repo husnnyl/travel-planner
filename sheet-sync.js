@@ -13,7 +13,8 @@
     trip: [
       ['id', '여행ID'], ['title', '여행 제목'], ['subtitle', '설명'],
       ['startDate', '시작일'], ['endDate', '종료일'],
-      ['centerLat', '지도 중심 위도'], ['centerLng', '지도 중심 경도']
+      ['centerLat', '지도 중심 위도'], ['centerLng', '지도 중심 경도'],
+      ['image', '대표 이미지']
     ],
     flight: [
       ['type', '구분'], ['date', '날짜'], ['depTime', '출발 시각'], ['from', '출발지'],
@@ -66,6 +67,55 @@
 
   function located(p) {
     return !!p && Number.isFinite(p.lat) && Number.isFinite(p.lng);
+  }
+
+  // 구글 Plus Code(예: 8Q99VPM8+VPC) → 그 칸의 가운데 [위도, 경도] / 아니면 null
+  function decodePlusCode(code) {
+    const A = '23456789CFGHJMPQRVWX';
+    const c = str(code).replace('+', '').toUpperCase();
+    if (c.length < 10 || [...c].some((ch) => A.indexOf(ch) === -1)) return null;
+    let lat = -90;
+    let lng = -180;
+    let res = 20;
+    for (let i = 0; i < 10; i += 2) {
+      lat += A.indexOf(c[i]) * res;
+      lng += A.indexOf(c[i + 1]) * res;
+      if (i < 8) res /= 20;
+    }
+    let latRes = res;
+    let lngRes = res;
+    for (let i = 10; i < c.length; i++) {
+      latRes /= 5;
+      lngRes /= 4;
+      const d = A.indexOf(c[i]);
+      lat += Math.floor(d / 4) * latRes;
+      lng += (d % 4) * lngRes;
+    }
+    lat += latRes / 2;
+    lng += lngRes / 2;
+    if (lat < -90 || lat > 90 || lng < -180 || lng > 180) return null;
+    return [Number(lat.toFixed(6)), Number(lng.toFixed(6))];
+  }
+
+  // 구글 지도 링크 안에 든 좌표 [위도, 경도] / 없으면 null
+  //  !3d..!4d.. (장소의 정확한 위치) → ?q=위도,경도 → Plus Code(!20s…) → @위도,경도(화면 가운데)
+  function coordsFromMapUrl(url) {
+    let s = str(url);
+    if (!s) return null;
+    try { s = decodeURIComponent(s); } catch (err) { /* 그대로 */ }
+    const ok = (a, b) => Number.isFinite(a) && Number.isFinite(b) && Math.abs(a) <= 90 && Math.abs(b) <= 180 && !(a === 0 && b === 0);
+    const NUM = '(-?\\d{1,3}(?:\\.\\d+)?)';
+    let m = new RegExp('!3d' + NUM + '!4d' + NUM).exec(s);
+    if (!m) m = new RegExp('[?&](?:q|query|ll|center|destination)=' + NUM + '\\s*,\\s*' + NUM + '(?![\\d.])').exec(s);
+    if (m && ok(Number(m[1]), Number(m[2]))) return [Number(m[1]), Number(m[2])];
+    const pc = /(?:!20s|^|[^0-9A-Z])([23456789CFGHJMPQRVWX]{8}\+[23456789CFGHJMPQRVWX]{2,3})(?![0-9A-Z])/i.exec(s);
+    if (pc) {
+      const c = decodePlusCode(pc[1]);
+      if (c) return c;
+    }
+    m = new RegExp('@' + NUM + ',' + NUM).exec(s);
+    if (m && ok(Number(m[1]), Number(m[2]))) return [Number(m[1]), Number(m[2])];
+    return null;
   }
 
   // '2026-12-24', '2026. 12. 24', '2026/12/24' → Date(로컬) / 아니면 null
@@ -268,7 +318,7 @@
     function ensureTrip(id) {
       if (!tripsById.has(id)) {
         tripsById.set(id, {
-          id, title: id, subtitle: '', startDate: '', endDate: '',
+          id, title: id, subtitle: '', startDate: '', endDate: '', image: '',
           defaultCenter: null, flights: [], lodgings: [], dayMap: new Map()
         });
         order.push(id);
@@ -284,6 +334,7 @@
       t.subtitle = obj.subtitle;
       t.startDate = obj.startDate;
       t.endDate = obj.endDate;
+      t.image = obj.image;
       if (Number.isFinite(obj.centerLat) && Number.isFinite(obj.centerLng)) t.defaultCenter = [obj.centerLat, obj.centerLng];
       const extra = extraOf(row, known);
       if (extra) t.extra = extra;
@@ -375,6 +426,7 @@
         subtitle: t.subtitle,
         startDate: t.startDate,
         endDate: t.endDate,
+        image: t.image,
         defaultCenter: center,
         flights: t.flights,
         lodgings: t.lodgings,
@@ -419,9 +471,20 @@
     return parseResponse(res);
   }
 
+  // 좌표 없는 장소들의 위치를 시트 스크립트(구글 지도 지오코더)로 찾는다. 응답: { ok, results }
+  async function remoteGeocode(url, items) {
+    const res = await fetch(url, {
+      method: 'POST',
+      redirect: 'follow',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({ action: 'geocode', items })
+    });
+    return parseResponse(res);
+  }
+
   return {
     TABS, HEADERS, FIELDS, CATEGORY_LABELS,
-    located, dayLabel, tripDayCount, categoryKey, foodSummary, splitFoodSummary,
+    located, decodePlusCode, coordsFromMapUrl, remoteGeocode, dayLabel, tripDayCount, categoryKey, foodSummary, splitFoodSummary,
     normalizeTrip, normalizeState, toRows, fromRows,
     isValidUrl, remoteRead, remoteWrite
   };

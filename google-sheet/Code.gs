@@ -12,7 +12,7 @@
 const TABS = ['여행', '항공편', '숙소', '일정', '맛집'];
 
 const DEFAULT_HEADERS = {
-  '여행': ['여행ID', '여행 제목', '설명', '시작일', '종료일', '지도 중심 위도', '지도 중심 경도'],
+  '여행': ['여행ID', '여행 제목', '설명', '시작일', '종료일', '지도 중심 위도', '지도 중심 경도', '대표 이미지'],
   '항공편': ['여행ID', '구분', '날짜', '출발 시각', '출발지', '도착 시각', '도착지', '항공편', '메모'],
   '숙소': ['여행ID', '숙소 이름', '체크인', '체크아웃', '주소', '위도', '경도', '구글지도 링크', '메모'],
   '일정': ['여행ID', 'Day', '순서', '시간', '장소 이름', '카테고리', '메모', '위도', '경도', '구글지도 링크'],
@@ -30,7 +30,7 @@ const GUIDE_LINES = [
   ['숙소', '여행ID별 숙소. 위도·경도는 비워도 됩니다.'],
   ['일정', '지도에 번호와 화살표로 이어지는 방문 순서입니다. Day는 1, 2, 3… 숫자, 순서는 그날 안의 방문 순서입니다.'],
   ['', '카테고리: 관광명소, 음식점·카페, 쇼핑·숙소, 공항·교통, 나만의 장소 (핀 색이 달라집니다).'],
-  ['', '위도·경도가 없으면 지도에 핀이 안 나옵니다. 앱에서 그 장소를 수정해 검색하면 좌표가 채워집니다.'],
+  ['', '위도·경도는 비워 두어도 됩니다. 앱이 장소 이름(숙소는 주소)으로 위치를 찾아 채웁니다. 못 찾은 곳은 앱에서 그 장소를 수정해 검색해 주세요.'],
   ['맛집', '동선에 넣지 않고 주변 후보로만 표시할 식당입니다. 앱에서 [동선 포함]을 누르면 일정 탭으로 옮겨집니다.'],
   [''],
   ['참고', '열 순서는 바꿔도 되고, 메모용 열을 새로 추가해도 앱이 그대로 보존합니다. 열 이름(1행)만 바꾸지 마세요.'],
@@ -51,10 +51,20 @@ function authorize() {
 }
 
 function doPost(e) {
+  let body;
+  try {
+    body = JSON.parse((e && e.postData && e.postData.contents) || '{}');
+  } catch (err) {
+    return respond_({ ok: false, error: '요청을 읽지 못했습니다.' });
+  }
+  // 좌표 없는 장소의 위치 찾기: 시트를 건드리지 않으니 잠금 없이
+  if (body.action === 'geocode') {
+    return respond_({ ok: true, results: geocodeAll_(body.items) });
+  }
+
   const lock = LockService.getScriptLock();
   try {
     lock.waitLock(20000);
-    const body = JSON.parse((e && e.postData && e.postData.contents) || '{}');
     if (body.action !== 'write' || !body.data) {
       return respond_({ ok: false, error: '알 수 없는 요청입니다.' });
     }
@@ -75,6 +85,56 @@ function doPost(e) {
     return respond_({ ok: false, error: String(err && err.message || err) });
   } finally {
     lock.releaseLock();
+  }
+}
+
+/**
+ * 장소 이름·주소로 위치 찾기 (구글 지도 지오코더, API 키 필요 없음).
+ * items: [{ key, queries: ['장소 이름', …], bounds: { s, w, n, e } }]
+ * → { key: [ [후보…] (queries[0]의 결과), [후보…] (queries[1]), … ] }
+ *   후보: { lat, lng, address, types, partial } / 실패한 검색은 { error }
+ * 고르는 일(동네 이름만 맞은 결과 버리기, 여행지에서 먼 곳 버리기)은 앱이 한다.
+ */
+function geocodeAll_(items) {
+  const cache = CacheService.getScriptCache();
+  const out = {};
+  (Array.isArray(items) ? items : []).slice(0, 20).forEach(function (it) {
+    if (!it || !it.key) return;
+    const queries = (Array.isArray(it.queries) ? it.queries : [])
+      .map(function (q) { return String(q || '').trim(); })
+      .filter(function (q) { return q; })
+      .slice(0, 3);
+    out[it.key] = queries.map(function (q) { return geocodeOne_(cache, q, it.bounds); });
+  });
+  return out;
+}
+
+function geocodeOne_(cache, query, bounds) {
+  const b = bounds && ['s', 'w', 'n', 'e'].every(function (k) { return isFinite(bounds[k]); }) ? bounds : null;
+  const keyText = query + '|' + (b ? [b.s, b.w, b.n, b.e].map(function (x) { return Number(x).toFixed(2); }).join(',') : '');
+  const cacheKey = 'geo1:' + Utilities.base64EncodeWebSafe(
+    Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, keyText, Utilities.Charset.UTF_8));
+  const hit = cache.get(cacheKey);
+  if (hit) return JSON.parse(hit);
+  try {
+    const geocoder = Maps.newGeocoder().setLanguage('ko');
+    if (b) geocoder.setBounds(Number(b.s), Number(b.w), Number(b.n), Number(b.e));
+    const res = geocoder.geocode(query);
+    const status = res && res.status;
+    if (status !== 'OK' && status !== 'ZERO_RESULTS') return { error: String(status || '응답 없음') };
+    const list = (status === 'OK' ? res.results : []).slice(0, 3).map(function (r) {
+      return {
+        lat: r.geometry.location.lat,
+        lng: r.geometry.location.lng,
+        address: r.formatted_address || '',
+        types: r.types || [],
+        partial: !!r.partial_match
+      };
+    });
+    cache.put(cacheKey, JSON.stringify(list), 21600);
+    return list;
+  } catch (err) {
+    return { error: String(err && err.message || err) };
   }
 }
 
@@ -158,6 +218,13 @@ function writeTab_(ss, name, rows) {
       if (hasText) sheet.getRange(2, c + 1, out.length, 1).setNumberFormat('@');
     });
     sheet.getRange(2, 1, out.length, headers.length).setValues(out);
+  }
+
+  // 여행 대표 이미지(사진 데이터)는 길어서 칸 밖으로 넘치지 않게 잘라서만 보이게
+  const imageCol = headers.indexOf('대표 이미지');
+  if (name === '여행' && imageCol !== -1) {
+    sheet.getRange(1, imageCol + 1, sheet.getMaxRows(), 1).setWrapStrategy(SpreadsheetApp.WrapStrategy.CLIP);
+    sheet.setColumnWidth(imageCol + 1, 120);
   }
 
   if (created) formatTab_(sheet, name, headers);

@@ -213,6 +213,10 @@
             <i data-lucide="sheet" class="w-4 h-4 text-emerald-600"></i>
             <span>구글 시트 연결</span>
           </button>
+          <button id="locateMissingBtn" type="button" class="w-full flex items-center gap-2 px-3.5 py-2 text-sm text-slate-700 hover:bg-slate-50">
+            <i data-lucide="map-pin" class="w-4 h-4 text-rose-500"></i>
+            <span>위치 없는 장소 찾기</span>
+          </button>
           <div class="my-1 border-t border-slate-100"></div>
           <button id="exportBtn" type="button" class="w-full flex items-center gap-2 px-3.5 py-2 text-sm text-slate-700 hover:bg-slate-50">
             <i data-lucide="download" class="w-4 h-4 text-slate-500"></i>
@@ -560,6 +564,31 @@
   </div>
 
   <!-- Toast -->
+  <!-- 여행 대표 이미지 바꾸기 -->
+  <div id="tripImageModal" class="hidden fixed inset-0 z-[1000] bg-slate-900/50 flex items-end sm:items-center justify-center sm:p-4">
+    <div class="w-full sm:max-w-sm bg-white rounded-t-3xl sm:rounded-2xl shadow-xl p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))]">
+      <div class="flex items-center gap-3">
+        <span id="tripImagePreview" class="shrink-0"></span>
+        <div class="min-w-0">
+          <p class="text-xs text-slate-500">여행 이미지</p>
+          <p id="tripImageTitle" class="text-[15px] font-bold text-slate-900 leading-snug break-keep break-words"></p>
+        </div>
+      </div>
+      <div class="mt-5 space-y-2">
+        <label for="tripImageInput" class="w-full flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold cursor-pointer transition">
+          <i data-lucide="image" class="w-4 h-4"></i>
+          <span>사진 고르기</span>
+        </label>
+        <input id="tripImageInput" type="file" accept="image/*" class="hidden" />
+        <button id="tripImageResetBtn" type="button" class="w-full flex items-center justify-center gap-2 px-4 py-3 rounded-xl border border-slate-200 text-slate-700 hover:bg-slate-50 text-sm font-semibold transition">
+          <i data-lucide="map" class="w-4 h-4"></i>
+          <span>지도 이미지로 되돌리기</span>
+        </button>
+        <button id="tripImageCancelBtn" type="button" class="w-full px-4 py-2.5 rounded-xl text-slate-500 hover:bg-slate-50 text-sm font-medium transition">취소</button>
+      </div>
+    </div>
+  </div>
+
   <!-- 내 여행 목록 (헤더의 뒤로가기) -->
   <div id="tripListView" class="hidden fixed inset-0 z-[900] bg-white flex-col">
     <div class="flex-none h-14 px-1 flex items-center gap-1 border-b border-slate-100">
@@ -1201,6 +1230,12 @@
       const tripListView = document.getElementById('tripListView');
       const tripListBody = document.getElementById('tripListBody');
       const tripListBackBtn = document.getElementById('tripListBackBtn');
+      const tripImageModal = document.getElementById('tripImageModal');
+      const tripImagePreview = document.getElementById('tripImagePreview');
+      const tripImageTitle = document.getElementById('tripImageTitle');
+      const tripImageInput = document.getElementById('tripImageInput');
+      const tripImageResetBtn = document.getElementById('tripImageResetBtn');
+      const tripImageCancelBtn = document.getElementById('tripImageCancelBtn');
       const dayTabsContainer = document.getElementById('dayTabsContainer');
       const activeDayHeading = document.getElementById('activeDayHeading');
       const dayStopCount = document.getElementById('dayStopCount');
@@ -1255,6 +1290,7 @@
       const moreMenuBtn = document.getElementById('moreMenuBtn');
       const moreMenu = document.getElementById('moreMenu');
       const openSheetModalBtn = document.getElementById('openSheetModalBtn');
+      const locateMissingBtn = document.getElementById('locateMissingBtn');
       const sheetModal = document.getElementById('sheetModal');
       const closeSheetModalBtn = document.getElementById('closeSheetModalBtn');
       const sheetSetupView = document.getElementById('sheetSetupView');
@@ -1317,6 +1353,7 @@
       function saveState() {
         saveStateLocal();
         schedulePush();
+        scheduleAutoLocate();
       }
 
       // ---- Google Sheet sync ----
@@ -1462,6 +1499,7 @@
         saveSync();
         saveStateLocal();
         setSyncStatus('ok');
+        scheduleAutoLocate();
         if (beforeJson !== sync.syncedRows) {
           selectedPlaceId = null;
           if (map) renderAll(prevTripId !== state.activeTripId);
@@ -1541,9 +1579,274 @@
       }
 
       function coordText(place) {
-        return SheetSync.located(place)
-          ? `${place.lat.toFixed(4)}, ${place.lng.toFixed(4)}`
-          : '<span class="text-amber-600 font-medium">위치 없음 · 수정에서 검색해 주세요</span>';
+        if (SheetSync.located(place)) return `${place.lat.toFixed(4)}, ${place.lng.toFixed(4)}`;
+        if (geoLocating.has(place)) return '<span class="text-blue-600 font-medium">위치 찾는 중…</span>';
+        return '<span class="text-amber-600 font-medium">위치 없음 · 수정에서 검색해 주세요</span>';
+      }
+
+      // ---- 좌표 없는 장소의 위치를 자동으로 찾기 ----
+      // 1) 구글 지도 링크에 좌표(또는 Plus Code)가 들어 있으면 그대로 쓴다 (인터넷 필요 없음)
+      // 2) 구글 시트가 연결돼 있으면 시트 스크립트(구글 지도 지오코더)에 장소 이름·주소로 물어본다
+      // 3) 아니면 앱의 장소 검색(오픈스트리트맵)으로 찾아본다
+      // 여행의 다른 장소들 근처를 먼저 찾고, 동네 이름만 맞은 결과나 여행지에서 너무 먼 곳은 버린다.
+      // 찾은 좌표는 시트에도 저장된다. 못 찾은 곳은 사흘 동안 다시 묻지 않는다 (이름·주소·링크를 고치면 곧바로 다시).
+      const GEO_TRIED_KEY = 'trip_planner_geo_tried';
+      const GEO_RETRY_MS = 3 * 24 * 60 * 60 * 1000;
+      const GEO_MAX_KM = 400;
+      const FALLBACK_CENTER = [37.5665, 126.978]; // 지도 중심이 없을 때 쓰는 서울시청
+      const GEO_POI_TYPES = /establishment|point_of_interest|premise|transit_station|train_station|subway_station|bus_station|light_rail_station|airport|park|natural_feature|tourist_attraction|lodging|street_address/;
+      const geoLocating = new Set();
+      let geoTimer = null;
+      let geoRunning = false;
+      let geoAgain = false;
+
+      function loadGeoTried() {
+        try {
+          return JSON.parse(localStorage.getItem(GEO_TRIED_KEY) || '{}') || {};
+        } catch (err) {
+          return {};
+        }
+      }
+
+      function saveGeoTried(tried) {
+        try {
+          const now = Date.now();
+          Object.keys(tried).forEach((k) => {
+            if (now - tried[k] > GEO_RETRY_MS) delete tried[k];
+          });
+          localStorage.setItem(GEO_TRIED_KEY, JSON.stringify(tried));
+        } catch (err) {
+          // Ignore storage errors
+        }
+      }
+
+      function placeAddress(p) {
+        return String(p.address || (p.extra && (p.extra['주소'] || p.extra['address'])) || '').trim();
+      }
+
+      // 물어볼 말: 주소 → 이름 → 괄호를 뺀 이름 → 괄호 안 이름 (예: '시루오뎬 우육탕 (西羅殿牛肉湯)')
+      function geoQueries(p) {
+        const out = [];
+        const add = (q) => {
+          const t = String(q || '').replace(/\s+/g, ' ').trim();
+          if (t && !out.includes(t)) out.push(t);
+        };
+        const name = String(p.name || '');
+        add(placeAddress(p));
+        add(name);
+        add(name.replace(/\([^)]*\)/g, ''));
+        add((/\(([^)]+)\)/.exec(name) || [])[1]);
+        return out.slice(0, 3);
+      }
+
+      // 여행에서 이미 위치를 아는 곳들 (이 근처를 먼저 찾는다)
+      function tripAnchors(trip) {
+        const pts = [];
+        (trip.days || []).forEach((d) => (d.places || []).forEach((p) => {
+          if (SheetSync.located(p)) pts.push([p.lat, p.lng]);
+        }));
+        (trip.lodgings || []).forEach((l) => {
+          if (SheetSync.located(l)) pts.push([l.lat, l.lng]);
+        });
+        return pts;
+      }
+
+      function boundsOf(pts) {
+        if (!pts.length) return null;
+        const lats = pts.map((q) => q[0]);
+        const lngs = pts.map((q) => q[1]);
+        const pad = 0.25;
+        return { s: Math.min(...lats) - pad, w: Math.min(...lngs) - pad, n: Math.max(...lats) + pad, e: Math.max(...lngs) + pad };
+      }
+
+      function nearAnchors(anchors, lat, lng) {
+        return !anchors.length || anchors.some((q) => haversineMeters(q[0], q[1], lat, lng) <= GEO_MAX_KM * 1000);
+      }
+
+      // 지오코더 후보 중 쓸 만한 첫 번째: 동네·도로 이름만 맞은 결과는 버리고, 여행지에서 먼 곳도 버린다
+      function pickGeoResult(lists, anchors) {
+        for (const list of lists) {
+          if (!Array.isArray(list)) continue;
+          for (const r of list) {
+            if (!r || !Number.isFinite(r.lat) || !Number.isFinite(r.lng)) continue;
+            if (r.partial && !GEO_POI_TYPES.test((r.types || []).join(' '))) continue;
+            if (!nearAnchors(anchors, r.lat, r.lng)) continue;
+            return r;
+          }
+        }
+        return null;
+      }
+
+      const normName = (s) => String(s || '').toLowerCase().replace(/\([^)]*\)/g, '').replace(/[\s·.,'’\-]/g, '');
+
+      // 시트가 연결되지 않았을 때: 오픈스트리트맵 장소 검색에서 이름이 맞는 곳
+      async function photonLocate(p, anchors) {
+        const address = placeAddress(p);
+        let bias = '';
+        if (anchors.length) {
+          const lat = anchors.reduce((a, q) => a + q[0], 0) / anchors.length;
+          const lng = anchors.reduce((a, q) => a + q[1], 0) / anchors.length;
+          bias = `&lat=${lat.toFixed(3)}&lon=${lng.toFixed(3)}`;
+        }
+        for (const q of geoQueries(p)) {
+          const res = await fetch(`https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&limit=5${bias}`);
+          if (!res.ok) throw new Error('place search ' + res.status);
+          const data = await res.json();
+          const want = normName(q);
+          for (const f of data.features || []) {
+            const [lng, lat] = (f.geometry && f.geometry.coordinates) || [];
+            if (!Number.isFinite(lat) || !Number.isFinite(lng) || !nearAnchors(anchors, lat, lng)) continue;
+            const got = normName(f.properties && f.properties.name);
+            if (q === address || (got && want && (got.includes(want) || want.includes(got)))) return { lat, lng };
+          }
+        }
+        return null;
+      }
+
+      // 지도 중심이 기본값(서울시청)인데 장소들은 다른 곳에 있으면, 장소들 가운데로 옮긴다
+      function fixFallbackCenters() {
+        state.trips.forEach((trip) => {
+          const c = trip.defaultCenter;
+          if (!Array.isArray(c) || Math.abs(c[0] - FALLBACK_CENTER[0]) > 1e-6 || Math.abs(c[1] - FALLBACK_CENTER[1]) > 1e-6) return;
+          const b = boundsOf(tripAnchors(trip));
+          if (!b) return;
+          const mid = [Number(((b.s + b.n) / 2).toFixed(4)), Number(((b.w + b.e) / 2).toFixed(4))];
+          if (haversineMeters(mid[0], mid[1], c[0], c[1]) > 30000) trip.defaultCenter = mid;
+        });
+      }
+
+      function scheduleAutoLocate() {
+        if (geoTimer) clearTimeout(geoTimer);
+        geoTimer = setTimeout(() => {
+          geoTimer = null;
+          autoLocate(false);
+        }, 1500);
+      }
+
+      async function autoLocate(force) {
+        if (geoRunning) {
+          geoAgain = true;
+          return;
+        }
+        const tried = loadGeoTried();
+        const now = Date.now();
+        const jobs = [];
+        let fromLinks = 0;
+        state.trips.forEach((trip) => {
+          const missing = [];
+          (trip.days || []).forEach((d) => (d.places || []).forEach((p) => {
+            if (!SheetSync.located(p) && String(p.name || '').trim()) missing.push(p);
+          }));
+          (trip.lodgings || []).forEach((l) => {
+            if (!SheetSync.located(l) && (String(l.name || '').trim() || placeAddress(l))) missing.push(l);
+          });
+          missing.forEach((p) => {
+            const c = SheetSync.coordsFromMapUrl(p.mapUrl);
+            if (c) {
+              p.lat = c[0];
+              p.lng = c[1];
+              fromLinks += 1;
+              return;
+            }
+            const key = [trip.id, p.name || '', placeAddress(p), p.mapUrl || ''].join('|');
+            if (!force && tried[key] && now - tried[key] < GEO_RETRY_MS) return;
+            jobs.push({ trip, p, key });
+          });
+        });
+
+        if (!jobs.length || navigator.onLine === false) {
+          if (fromLinks) finishAutoLocate(fromLinks, [], force);
+          else if (force) showToast(jobs.length ? '오프라인이에요. 인터넷에 연결되면 다시 찾아볼게요.' : '위치가 없는 장소가 없어요.');
+          return;
+        }
+
+        geoRunning = true;
+        jobs.forEach((j) => geoLocating.add(j.p));
+        renderPlacesList();
+        const found = new Map();
+        const answered = new Set();
+        try {
+          let viaSheet = false;
+          if (sync.url) {
+            try {
+              for (let i = 0; i < jobs.length; i += 10) {
+                const chunk = jobs.slice(i, i + 10);
+                const items = chunk.map((j, k) => ({ key: String(i + k), queries: geoQueries(j.p), bounds: boundsOf(tripAnchors(j.trip)) }));
+                const res = await SheetSync.remoteGeocode(sync.url, items);
+                if (!res || !res.ok || !res.results) throw new Error((res && res.error) || '위치 찾기를 쓸 수 없어요.');
+                viaSheet = true;
+                chunk.forEach((j, k) => {
+                  const lists = res.results[String(i + k)] || [];
+                  if (lists.some((l) => l && l.error)) return; // 잠깐의 오류: 다음에 다시
+                  answered.add(j);
+                  const r = pickGeoResult(lists, tripAnchors(j.trip));
+                  if (r) found.set(j, r);
+                });
+              }
+            } catch (err) {
+              if (viaSheet) throw err;
+              // 예전 시트 스크립트라 위치 찾기를 모르면 장소 검색으로
+            }
+          }
+          if (!viaSheet) {
+            for (const j of jobs) {
+              try {
+                const r = await photonLocate(j.p, tripAnchors(j.trip));
+                answered.add(j);
+                if (r) found.set(j, r);
+              } catch (err) {
+                // 연결 문제: 다음에 다시
+              }
+            }
+          }
+        } catch (err) {
+          // 찾은 만큼만 반영
+        } finally {
+          geoRunning = false;
+          jobs.forEach((j) => geoLocating.delete(j.p));
+        }
+
+        // 찾는 사이 시트를 새로 불러왔거나 직접 고쳤으면 그 장소는 건드리지 않는다
+        const live = new Set();
+        state.trips.forEach((t) => {
+          (t.days || []).forEach((d) => (d.places || []).forEach((p) => live.add(p)));
+          (t.lodgings || []).forEach((l) => live.add(l));
+        });
+        let applied = fromLinks;
+        found.forEach((r, j) => {
+          if (!live.has(j.p) || SheetSync.located(j.p)) return;
+          j.p.lat = Number(r.lat.toFixed(6));
+          j.p.lng = Number(r.lng.toFixed(6));
+          applied += 1;
+        });
+        const missed = [];
+        answered.forEach((j) => {
+          if (found.has(j)) return;
+          tried[j.key] = now;
+          if (live.has(j.p)) missed.push(j.p.name || placeAddress(j.p));
+        });
+        saveGeoTried(tried);
+        if (force && !answered.size) showToast('지금은 위치를 찾지 못했어요. 인터넷 연결을 확인해 주세요.');
+        finishAutoLocate(applied, missed, force);
+        if (geoAgain) {
+          geoAgain = false;
+          scheduleAutoLocate();
+        }
+      }
+
+      function finishAutoLocate(applied, missed, force) {
+        if (applied) {
+          fixFallbackCenters();
+          saveState();
+          if (map) renderAll(false);
+        } else {
+          renderPlacesList();
+        }
+        if (applied) {
+          showToast(`위치가 없던 ${applied}곳을 지도에 표시했어요` + (missed.length ? ` · ${missed.length}곳은 못 찾았어요` : ''));
+        } else if (missed.length) {
+          showToast(`${missed.length}곳은 위치를 못 찾았어요: ${missed.slice(0, 2).join(', ')}${missed.length > 2 ? ' 등' : ''}. 장소를 수정해서 검색해 주세요.`);
+        }
       }
 
       // 장소 카드 맨 아래 줄: 좌표 · [다른 날로] · 구글지도
@@ -1802,8 +2105,16 @@
         return `${start} - ${b[1] !== a[1] ? b[1] + '.' : ''}${Number(b[2])}.${Number(b[3])}`;
       }
 
-      // 여행 장소들이 한눈에 들어오는 지도 조각을 동그란 썸네일로 (구글 지도 타일 1~4장)
-      function tripThumbHtml(trip) {
+      // 여행 대표 이미지로 쓸 수 있는 값: 앱에서 고른 사진(data:image/…) 또는 https 주소
+      function tripImageSrc(trip) {
+        const v = String((trip && trip.image) || '').trim();
+        if (/^data:image\/(?:jpeg|jpg|png|webp|gif);base64,[A-Za-z0-9+/=]+$/.test(v)) return v;
+        if (/^https:\/\/[^\s"'<>]+$/.test(v)) return v;
+        return '';
+      }
+
+      // 여행 썸네일: 고른 사진이 있으면 사진, 없으면 장소들이 한눈에 들어오는 지도 조각 (구글 지도 타일 1~4장)
+      function tripThumbHtml(trip, sizeClass) {
         const SIZE = 56;
         const TILE = 128; // 타일을 절반 크기로 보여 줘서 더 넓은 범위가 보이게
         const pts = [];
@@ -1813,7 +2124,9 @@
         if (!pts.length && Array.isArray(trip.defaultCenter)) pts.push(trip.defaultCenter.map(Number));
         const lead = (/^(?:[\u{1F1E6}-\u{1F1FF}]{2}|\p{Extended_Pictographic})/u.exec(trip.title || '') || [''])[0] || '✈️';
         const fallback = `<span class="absolute inset-0 flex items-center justify-center text-2xl">${lead}</span>`;
-        const box = (inner) => `<span class="relative shrink-0 w-14 h-14 rounded-full overflow-hidden bg-gradient-to-br from-sky-100 to-blue-200 ring-1 ring-black/5">${fallback}${inner}</span>`;
+        const box = (inner) => `<span class="relative flex items-center justify-center shrink-0 ${sizeClass || 'w-14 h-14'} rounded-full overflow-hidden bg-gradient-to-br from-sky-100 to-blue-200 ring-1 ring-black/5">${fallback}${inner}</span>`;
+        const photo = tripImageSrc(trip);
+        if (photo) return box(`<img src="${escapeHtml(photo)}" alt="" draggable="false" class="absolute inset-0 w-full h-full object-cover" onerror="this.remove()">`);
         if (!pts.length || !pts.every((q) => Number.isFinite(q[0]) && Number.isFinite(q[1]))) return box('');
         const toWorld = (lat, lng, z) => {
           const w = TILE * Math.pow(2, z);
@@ -1843,7 +2156,7 @@
             imgs += `<img src="${url}" alt="" loading="lazy" draggable="false" class="absolute max-w-none" style="left:${Math.round(tx * TILE - left)}px;top:${Math.round(ty * TILE - top)}px;width:${TILE}px;height:${TILE}px;" onerror="this.remove()">`;
           }
         }
-        return box(imgs);
+        return box(`<span class="relative block w-14 h-14 shrink-0">${imgs}</span>`);
       }
 
       function renderTripList() {
@@ -1867,14 +2180,21 @@
           const end = (t.endDate || '').slice(0, 10) || start;
           const ongoing = start && start <= today && end >= today;
           return `
-            <button type="button" data-trip-id="${escapeHtml(t.id)}" class="w-full flex items-center gap-4 px-2 py-2.5 rounded-2xl text-left transition hover:bg-slate-50 active:bg-slate-100 ${active ? 'bg-blue-50/70' : ''}">
-              ${tripThumbHtml(t)}
-              <span class="min-w-0 flex-1">
-                <span class="block text-[15px] font-bold text-slate-900 leading-snug break-keep break-words line-clamp-2">${escapeHtml(t.title)}</span>
-                <span class="block mt-0.5 text-[13px] text-slate-500">${escapeHtml(tripDateRange(t))}${ongoing ? ' · <span class="text-blue-600 font-semibold">여행 중</span>' : ''}</span>
-              </span>
-              ${active ? '<span class="shrink-0 text-[11px] font-semibold text-blue-600">보는 중</span>' : ''}
-            </button>`;
+            <div class="flex items-center gap-4 px-2 py-2.5 rounded-2xl transition hover:bg-slate-50 ${active ? 'bg-blue-50/70' : ''}">
+              <button type="button" data-image-trip="${escapeHtml(t.id)}" class="relative shrink-0 rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500" title="여행 이미지 바꾸기" aria-label="${escapeHtml(t.title)} 이미지 바꾸기">
+                ${tripThumbHtml(t)}
+                <span class="absolute -right-1 -bottom-1 w-6 h-6 rounded-full bg-white text-slate-600 shadow ring-1 ring-black/10 flex items-center justify-center">
+                  <i data-lucide="camera" class="w-3.5 h-3.5"></i>
+                </span>
+              </button>
+              <button type="button" data-trip-id="${escapeHtml(t.id)}" class="min-w-0 flex-1 flex items-center gap-3 text-left self-stretch">
+                <span class="min-w-0 flex-1">
+                  <span class="block text-[15px] font-bold text-slate-900 leading-snug break-keep break-words line-clamp-2">${escapeHtml(t.title)}</span>
+                  <span class="block mt-0.5 text-[13px] text-slate-500">${escapeHtml(tripDateRange(t))}${ongoing ? ' · <span class="text-blue-600 font-semibold">여행 중</span>' : ''}</span>
+                </span>
+                ${active ? '<span class="shrink-0 text-[11px] font-semibold text-blue-600">보는 중</span>' : ''}
+              </button>
+            </div>`;
         };
         const section = (title, list) => list.length
           ? `<h3 class="mt-6 mb-1.5 px-2 text-[15px] font-bold text-slate-900">${title}</h3><div class="space-y-0.5">${list.map(row).join('')}</div>`
@@ -2644,8 +2964,96 @@
         if (getActiveTrip()) openTrip(state.activeTripId);
       });
       tripListBody.addEventListener('click', (e) => {
+        const imageBtn = e.target.closest('[data-image-trip]');
+        if (imageBtn) {
+          openTripImageModal(imageBtn.dataset.imageTrip);
+          return;
+        }
         const btn = e.target.closest('[data-trip-id]');
         if (btn) openTrip(btn.dataset.tripId);
+      });
+
+      // ---- 여행 대표 이미지 ----
+      let imageTripId = null;
+
+      function openTripImageModal(id) {
+        const trip = state.trips.find((t) => t.id === id);
+        if (!trip) return;
+        imageTripId = id;
+        tripImageTitle.textContent = trip.title;
+        tripImagePreview.innerHTML = tripThumbHtml(trip, 'w-16 h-16');
+        tripImageResetBtn.classList.toggle('hidden', !trip.image);
+        tripImageInput.value = '';
+        tripImageModal.classList.remove('hidden');
+        if (window.lucide) lucide.createIcons();
+      }
+
+      function closeTripImageModal() {
+        tripImageModal.classList.add('hidden');
+        imageTripId = null;
+      }
+
+      // 고른 사진을 가운데 정사각형으로 잘라 작게 줄인다 (시트 한 칸에 들어가게 40KB 안쪽)
+      function imageFileToDataUrl(file) {
+        return new Promise((resolve, reject) => {
+          const url = URL.createObjectURL(file);
+          const img = new Image();
+          img.onload = () => {
+            URL.revokeObjectURL(url);
+            const side = Math.min(img.naturalWidth, img.naturalHeight);
+            if (!side) return reject(new Error('사진을 열지 못했어요.'));
+            const sx = (img.naturalWidth - side) / 2;
+            const sy = (img.naturalHeight - side) / 2;
+            for (const size of [240, 180, 140]) {
+              const canvas = document.createElement('canvas');
+              canvas.width = size;
+              canvas.height = size;
+              const ctx = canvas.getContext('2d');
+              ctx.imageSmoothingQuality = 'high';
+              ctx.drawImage(img, sx, sy, side, side, 0, 0, size, size);
+              for (const q of [0.82, 0.7, 0.6]) {
+                const data = canvas.toDataURL('image/jpeg', q);
+                if (data.length <= 40000) return resolve(data);
+              }
+            }
+            reject(new Error('사진을 줄이지 못했어요.'));
+          };
+          img.onerror = () => {
+            URL.revokeObjectURL(url);
+            reject(new Error('이 사진 형식은 열 수 없어요. 다른 사진을 골라 주세요.'));
+          };
+          img.src = url;
+        });
+      }
+
+      function setTripImage(id, image, message) {
+        const trip = state.trips.find((t) => t.id === id);
+        if (!trip) return;
+        trip.image = image;
+        saveState();
+        closeTripImageModal();
+        if (tripListOpen()) renderTripList();
+        if (window.lucide) lucide.createIcons();
+        showToast(message);
+      }
+
+      tripImageInput.addEventListener('change', async () => {
+        const file = tripImageInput.files && tripImageInput.files[0];
+        const id = imageTripId;
+        if (!file || !id) return;
+        try {
+          const data = await imageFileToDataUrl(file);
+          setTripImage(id, data, '여행 이미지를 바꿨어요.');
+        } catch (err) {
+          showToast(err.message || '사진을 열지 못했어요.');
+        }
+      });
+      tripImageResetBtn.addEventListener('click', () => {
+        if (imageTripId) setTripImage(imageTripId, '', '지도 이미지로 되돌렸어요.');
+      });
+      tripImageCancelBtn.addEventListener('click', closeTripImageModal);
+      tripImageModal.addEventListener('click', (e) => {
+        if (e.target === tripImageModal) closeTripImageModal();
       });
       window.addEventListener('popstate', (e) => {
         const tp = e.state && e.state.tp;
@@ -3027,6 +3435,10 @@
 
       syncBtn.addEventListener('click', openSheetModal);
       openSheetModalBtn.addEventListener('click', openSheetModal);
+      locateMissingBtn.addEventListener('click', () => {
+        moreMenu.classList.add('hidden');
+        autoLocate(true);
+      });
       closeSheetModalBtn.addEventListener('click', () => sheetModal.classList.add('hidden'));
 
       moreMenuBtn.addEventListener('click', (e) => {
@@ -3311,6 +3723,7 @@
           }
         }, 250);
         if (sync.url) pullNow({ silent: false });
+        scheduleAutoLocate();
       });
     })();
   </script>
