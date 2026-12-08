@@ -288,8 +288,8 @@
       <!-- 휴대폰에서는 이 안이 통째로 스크롤, 컴퓨터에서는 장소 목록만 스크롤 -->
       <div id="routeScroll" class="flex-1 min-h-0 flex flex-col overflow-y-auto md:overflow-hidden">
       <!-- Day Tabs Bar -->
-      <div class="px-4 pt-3 pb-2.5 border-b border-slate-100 bg-white">
-        <div class="flex items-center gap-2 overflow-x-auto hide-scrollbar pb-1" id="dayTabsContainer"></div>
+      <div class="pt-2.5 pb-2 border-b border-slate-100 bg-white">
+        <div class="flex items-stretch gap-2 overflow-x-auto hide-scrollbar px-4 py-0.5 scroll-px-4" id="dayTabsContainer"></div>
       </div>
 
       <!-- Trip Info: flights & lodging -->
@@ -302,22 +302,25 @@
       </div>
 
       <!-- Active Day Summary Header -->
-      <div class="px-4 py-3 bg-slate-50/80 border-b border-slate-100 flex items-center justify-between gap-2">
-        <div class="min-w-0">
-          <div class="flex items-center gap-2">
-            <h2 id="activeDayHeading" class="text-sm font-bold text-slate-900 truncate">Day 1</h2>
-            <span id="dayStopCount" class="text-xs font-semibold text-blue-600 bg-blue-50 px-2 py-0.5 rounded-full">0곳</span>
-          </div>
-          <p id="dayTotalDist" class="text-xs text-slate-500 mt-0.5">총 직선 이동 거리: 0m</p>
+      <div class="px-4 py-3 bg-white border-b border-slate-100 flex items-center gap-3">
+        <div id="activeDayBadge" class="shrink-0 w-12 h-12 rounded-2xl bg-blue-600 text-white flex flex-col items-center justify-center leading-none shadow-sm">
+          <span class="text-[9px] font-bold tracking-[0.12em] opacity-80">DAY</span>
+          <span id="activeDayNum" class="mt-0.5 text-xl font-extrabold">1</span>
         </div>
-        <div class="flex items-center gap-1.5 shrink-0">
-          <a id="gmapsRouteLink" href="https://www.google.com/maps" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg transition" title="현재 Day 경로를 구글 지도에서 열기">
-            <i data-lucide="navigation" class="w-3.5 h-3.5"></i>
-            <span>구글 길찾기</span>
-          </a>
-          <button id="deleteDayBtn" type="button" class="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition" title="현재 Day 삭제">
-            <i data-lucide="trash-2" class="w-4 h-4"></i>
-          </button>
+        <div class="min-w-0 flex-1">
+          <div class="flex items-center justify-between gap-2">
+            <h2 id="activeDayHeading" class="min-w-0 text-[15px] font-bold text-slate-900 leading-snug break-keep">Day 1</h2>
+            <div class="flex items-center gap-1 shrink-0">
+              <a id="gmapsRouteLink" href="https://www.google.com/maps" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 px-2 py-1 text-xs font-medium text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg transition" title="현재 Day 경로를 구글 지도에서 열기">
+                <i data-lucide="navigation" class="w-3.5 h-3.5"></i>
+                <span>구글 길찾기</span>
+              </a>
+              <button id="deleteDayBtn" type="button" class="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition" title="현재 Day 삭제">
+                <i data-lucide="trash-2" class="w-4 h-4"></i>
+              </button>
+            </div>
+          </div>
+          <p id="dayStats" class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-slate-500"></p>
         </div>
       </div>
 
@@ -1238,8 +1241,8 @@
       const tripImageCancelBtn = document.getElementById('tripImageCancelBtn');
       const dayTabsContainer = document.getElementById('dayTabsContainer');
       const activeDayHeading = document.getElementById('activeDayHeading');
-      const dayStopCount = document.getElementById('dayStopCount');
-      const dayTotalDist = document.getElementById('dayTotalDist');
+      const activeDayNum = document.getElementById('activeDayNum');
+      const dayStats = document.getElementById('dayStats');
       const gmapsRouteLink = document.getElementById('gmapsRouteLink');
       const deleteDayBtn = document.getElementById('deleteDayBtn');
       const placesListContainer = document.getElementById('placesListContainer');
@@ -1570,6 +1573,28 @@
       function dayLabelOf(trip, day) {
         if (trip && trip.startDate && Number.isFinite(day.n)) return SheetSync.dayLabel(trip, day.n);
         return day.label || 'Day ' + day.n;
+      }
+
+      // Day 의 실제 날짜 (여행 시작일이 있을 때만) / 없으면 null
+      function dayDateOf(trip, day) {
+        const m = /(\d{4})\D+(\d{1,2})\D+(\d{1,2})/.exec((trip && trip.startDate) || '');
+        if (!m || !day || !Number.isFinite(day.n)) return null;
+        const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]) + day.n - 1);
+        return Number.isNaN(d.getTime()) ? null : d;
+      }
+
+      const WEEKDAY_SHORT = ['일', '월', '화', '수', '목', '금', '토'];
+      // 주말 글자색: 토요일 파랑, 일요일 빨강
+      function weekdayTone(d, onDark) {
+        if (!d) return '';
+        if (d.getDay() === 6) return onDark ? 'text-sky-200' : 'text-blue-600';
+        if (d.getDay() === 0) return onDark ? 'text-rose-200' : 'text-rose-500';
+        return '';
+      }
+
+      function dayNumberOf(trip, day) {
+        if (Number.isFinite(day.n)) return day.n;
+        return Math.max(1, ((trip && trip.days) || []).indexOf(day) + 1);
       }
 
       function placeMapUrl(place) {
@@ -2238,15 +2263,23 @@
         dayTabsContainer.innerHTML = '';
         if (!trip) return;
 
+        let activeBtn = null;
         trip.days.forEach((day) => {
           const isActive = day.id === trip.activeDayId;
+          const date = dayDateOf(trip, day);
           const btn = document.createElement('button');
           btn.type = 'button';
           btn.dataset.dayId = day.id;
-          btn.className = isActive
-            ? 'px-3.5 py-1.5 rounded-full text-xs font-bold bg-blue-600 text-white shadow-sm shrink-0 transition'
-            : 'px-3.5 py-1.5 rounded-full text-xs font-semibold bg-white text-slate-600 border border-slate-200 hover:bg-slate-50 shrink-0 transition';
-          btn.textContent = dayLabelOf(trip, day);
+          btn.title = dayLabelOf(trip, day);
+          btn.className = 'shrink-0 min-w-[66px] px-3 py-1.5 rounded-xl border text-center leading-tight transition ' + (isActive
+            ? 'bg-blue-600 border-blue-600 text-white shadow-sm'
+            : 'bg-white border-slate-200 text-slate-800 hover:border-slate-300 hover:bg-slate-50');
+          btn.innerHTML = `
+            <span class="block text-[13px] font-bold">Day ${dayNumberOf(trip, day)}</span>
+            ${date
+              ? `<span class="block mt-0.5 text-[11px] font-medium ${isActive ? 'text-blue-100' : 'text-slate-500'}">${date.getMonth() + 1}.${date.getDate()} <span class="font-bold ${weekdayTone(date, isActive)}">${WEEKDAY_SHORT[date.getDay()]}</span></span>`
+              : ''}`;
+          if (isActive) activeBtn = btn;
           btn.addEventListener('click', () => {
             trip.activeDayId = day.id;
             selectedPlaceId = null;
@@ -2258,8 +2291,9 @@
 
         const addDayBtn = document.createElement('button');
         addDayBtn.type = 'button';
-        addDayBtn.className = 'px-3 py-1.5 rounded-full text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 shrink-0 transition inline-flex items-center gap-1';
-        addDayBtn.innerHTML = '<span>+ Day</span>';
+        addDayBtn.title = 'Day 추가';
+        addDayBtn.className = 'shrink-0 min-w-[56px] px-3 rounded-xl border border-dashed border-slate-300 text-slate-500 hover:text-blue-600 hover:border-blue-300 hover:bg-blue-50/50 text-[13px] font-semibold transition inline-flex items-center justify-center gap-0.5';
+        addDayBtn.innerHTML = '<i data-lucide="plus" class="w-3.5 h-3.5"></i><span>Day</span>';
         addDayBtn.addEventListener('click', () => {
           const nextNum = trip.days.reduce((m, d) => Math.max(m, Number.isFinite(d.n) ? d.n : 0), 0) + 1;
           const newDay = {
@@ -2276,6 +2310,15 @@
           showToast(newDay.label + ' 일정이 추가되었습니다.');
         });
         dayTabsContainer.appendChild(addDayBtn);
+
+        // 고른 Day 가 가로 목록 밖에 있으면 보이게 옮긴다 (화면 세로 위치는 그대로)
+        if (activeBtn) {
+          const c = dayTabsContainer;
+          const left = activeBtn.offsetLeft - c.offsetLeft;
+          const right = left + activeBtn.offsetWidth;
+          if (left < c.scrollLeft + 16) c.scrollLeft = Math.max(0, left - 16);
+          else if (right > c.scrollLeft + c.clientWidth - 16) c.scrollLeft = right - c.clientWidth + 16;
+        }
       }
 
       function renderHeaderAndSummary() {
@@ -2288,17 +2331,26 @@
         tripTitleText.textContent = trip ? trip.title : 'Trip Planner';
         tripSubtitleText.textContent = (trip && trip.subtitle) ? trip.subtitle : 'API 키 없이 바로 쓰는 날짜별 동선 지도';
 
-        activeDayHeading.textContent = day ? dayLabelOf(trip, day) : 'Day 1';
-        dayStopCount.textContent = candidatePlaces.length > 0
-          ? `${routePlaces.length}곳 · 🍽️${candidatePlaces.length}`
-          : `${routePlaces.length}곳`;
+        const date = day ? dayDateOf(trip, day) : null;
+        activeDayNum.textContent = day ? dayNumberOf(trip, day) : 1;
+        if (date) {
+          activeDayHeading.innerHTML = `${date.getMonth() + 1}월 ${date.getDate()}일 <span class="${weekdayTone(date) || 'text-slate-900'}">${WEEKDAY_SHORT[date.getDay()]}요일</span>`;
+        } else {
+          const custom = day && day.label && !/^Day\s*\d+$/i.test(day.label.trim()) ? day.label : '';
+          activeDayHeading.innerHTML = custom ? escapeHtml(custom) : '<span class="text-slate-500 font-semibold">날짜 미정</span>';
+        }
 
         const locatedRoute = routePlaces.filter(SheetSync.located);
         let totalMeters = 0;
         for (let i = 0; i < locatedRoute.length - 1; i++) {
           totalMeters += haversineMeters(locatedRoute[i].lat, locatedRoute[i].lng, locatedRoute[i + 1].lat, locatedRoute[i + 1].lng);
         }
-        dayTotalDist.textContent = `총 직선 이동 거리: ${formatDistance(totalMeters)}`;
+        const stat = (icon, text) => `<span class="inline-flex items-center gap-1 whitespace-nowrap"><i data-lucide="${icon}" class="w-3.5 h-3.5 opacity-70"></i><span>${text}</span></span>`;
+        dayStats.innerHTML = [
+          stat('map-pin', `동선 <b class="font-semibold text-slate-700">${routePlaces.length}</b>곳`),
+          candidatePlaces.length ? stat('utensils', `맛집 후보 <b class="font-semibold text-orange-600">${candidatePlaces.length}</b>`) : '',
+          locatedRoute.length >= 2 ? stat('route', `직선 <b class="font-semibold text-slate-700">${formatDistance(totalMeters)}</b>`) : ''
+        ].join('');
 
         // Update Google Maps multi-stop directions link (main route only)
         if (locatedRoute.length >= 2) {
