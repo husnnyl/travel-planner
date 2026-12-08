@@ -188,7 +188,16 @@
         <button id="moreMenuBtn" type="button" class="w-[30px] h-[30px] inline-flex items-center justify-center text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-lg transition" title="더보기" aria-haspopup="true" aria-expanded="false">
           <i data-lucide="more-horizontal" class="w-4 h-4"></i>
         </button>
-        <div id="moreMenu" class="hidden absolute right-0 top-full mt-1.5 w-48 bg-white border border-slate-200 rounded-xl shadow-lg py-1.5 z-[1200]">
+        <div id="moreMenu" class="hidden absolute right-0 top-full mt-1.5 w-52 bg-white border border-slate-200 rounded-xl shadow-lg py-1.5 z-[1200]">
+          <a id="gmapsRouteLink" href="https://www.google.com/maps" target="_blank" rel="noopener noreferrer" class="w-full flex items-center gap-2 px-3.5 py-2 text-sm text-slate-700 hover:bg-slate-50">
+            <i data-lucide="navigation" class="w-4 h-4 text-emerald-600"></i>
+            <span><span data-day-name>Day 1</span> 경로 구글 지도로</span>
+          </a>
+          <button id="deleteDayBtn" type="button" class="w-full flex items-center gap-2 px-3.5 py-2 text-sm text-slate-700 hover:bg-slate-50 disabled:opacity-40 disabled:hover:bg-transparent">
+            <i data-lucide="calendar-x" class="w-4 h-4 text-red-500"></i>
+            <span><span data-day-name>Day 1</span> 삭제</span>
+          </button>
+          <div class="my-1 border-t border-slate-100"></div>
           <button id="renameTripBtn" type="button" class="w-full flex items-center gap-2 px-3.5 py-2 text-sm text-slate-700 hover:bg-slate-50">
             <i data-lucide="pencil" class="w-4 h-4 text-blue-600"></i>
             <span>여행 이름·날짜 바꾸기</span>
@@ -259,29 +268,6 @@
         <div id="tripInfoBody" class="hidden px-4 pb-3 space-y-2"></div>
       </div>
 
-      <!-- Active Day Summary Header -->
-      <div class="px-4 py-3 bg-white border-b border-slate-100 flex items-center gap-3">
-        <div id="activeDayBadge" class="shrink-0 w-12 h-12 rounded-2xl bg-blue-600 text-white flex flex-col items-center justify-center leading-none shadow-sm">
-          <span class="text-[9px] font-bold tracking-[0.12em] opacity-80">DAY</span>
-          <span id="activeDayNum" class="mt-0.5 text-xl font-extrabold">1</span>
-        </div>
-        <div class="min-w-0 flex-1">
-          <div class="flex items-center justify-between gap-2">
-            <h2 id="activeDayHeading" class="min-w-0 text-[15px] font-bold text-slate-900 leading-snug break-keep">Day 1</h2>
-            <div class="flex items-center gap-1 shrink-0">
-              <a id="gmapsRouteLink" href="https://www.google.com/maps" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 px-2 py-1 text-xs font-medium text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg transition" title="현재 Day 경로를 구글 지도에서 열기">
-                <i data-lucide="navigation" class="w-3.5 h-3.5"></i>
-                <span>구글 길찾기</span>
-              </a>
-              <button id="deleteDayBtn" type="button" class="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition" title="현재 Day 삭제">
-                <i data-lucide="trash-2" class="w-4 h-4"></i>
-              </button>
-            </div>
-          </div>
-          <p id="dayStats" class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-slate-500"></p>
-        </div>
-      </div>
-
       <!-- Places Timeline List -->
       <div id="placesListContainer" class="flex-1 md:overflow-y-auto md:min-h-[260px] px-4 pt-3 pb-24 space-y-1 bg-slate-50/40"></div>
       </div>
@@ -290,6 +276,16 @@
       <button id="openAddModalBtn" type="button" class="absolute z-[450] right-4 bottom-[max(1rem,env(safe-area-inset-bottom))] w-14 h-14 rounded-full bg-blue-600 hover:bg-blue-700 active:scale-95 text-white shadow-lg shadow-blue-600/30 ring-4 ring-white/70 flex items-center justify-center transition" title="장소 추가" aria-label="장소 추가">
         <i data-lucide="plus" class="w-7 h-7" stroke-width="2.5"></i>
       </button>
+
+      <!-- 편집 중: 고른 장소를 다른 날로 옮기거나 지우기 -->
+      <div id="editActionBar" class="hidden absolute z-[450] inset-x-0 bottom-0 bg-white/95 backdrop-blur border-t border-slate-200 px-4 pt-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))] flex gap-2">
+        <button id="editMoveBtn" type="button" class="flex-1 inline-flex items-center justify-center gap-1.5 py-2.5 text-sm font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 disabled:opacity-40 disabled:hover:bg-slate-100 rounded-xl transition">
+          <i data-lucide="calendar-days" class="w-4 h-4"></i>날짜 이동
+        </button>
+        <button id="editDeleteBtn" type="button" class="flex-1 inline-flex items-center justify-center gap-1.5 py-2.5 text-sm font-semibold text-red-600 bg-red-50 hover:bg-red-100 disabled:opacity-40 disabled:hover:bg-red-50 rounded-xl transition">
+          <i data-lucide="trash-2" class="w-4 h-4"></i>삭제
+        </button>
+      </div>
     </aside>
   </main>
 
@@ -370,10 +366,6 @@
           <label for="tripTitleInput" class="block text-xs font-semibold text-slate-700">여행 이름</label>
           <input id="tripTitleInput" type="text" required class="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500" placeholder="예: 🇹🇼 타이중 여행" />
         </div>
-        <div class="space-y-1">
-          <label for="tripSubtitleInput" class="block text-xs font-semibold text-slate-700">설명</label>
-          <input id="tripSubtitleInput" type="text" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500" placeholder="예: 4박 5일 · 숙소 이름" />
-        </div>
         <div class="grid grid-cols-2 gap-2.5">
           <div class="space-y-1">
             <label for="tripStartInput" class="block text-xs font-semibold text-slate-700">시작일</label>
@@ -405,11 +397,7 @@
           <label for="moveDaySelect" class="block text-xs font-semibold text-slate-700">옮길 날</label>
           <select id="moveDaySelect" class="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500"></select>
         </div>
-        <div id="movePosField" class="space-y-1">
-          <label for="movePosSelect" class="block text-xs font-semibold text-slate-700">넣을 위치</label>
-          <select id="movePosSelect" class="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500"></select>
-        </div>
-        <p id="moveHint" class="hidden text-[11px] text-slate-500"></p>
+        <p class="text-[11px] text-slate-500 leading-relaxed">옮긴 날 동선의 맨 뒤에 들어가요. 맛집 후보는 그날의 맛집 후보로 가요.</p>
         <div class="flex justify-end gap-2">
           <button id="cancelMoveBtn" type="button" class="px-3.5 py-2 text-xs font-semibold text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-xl">취소</button>
           <button type="submit" class="px-4 py-2 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-xl">옮기기</button>
@@ -1163,8 +1151,8 @@
       let toastTimer = null;
       let reorder = null;            // 끌어서 순서 바꾸는 중인 상태
       let suppressCardClick = false; // 끌기를 마친 직후의 click 은 카드 선택으로 치지 않는다
-      let routeEditMode = false;     // [편집]을 눌렀을 때만 동선 장소의 순서를 바꿀 수 있다
-      let movingPlaceId = null;      // '다른 날로' 창에서 옮기는 장소
+      let routeEditMode = false;     // [편집] 중: 장소를 골라 날짜 이동·삭제, ≡ 손잡이로 순서 바꾸기
+      const editSelected = new Set(); // 편집 중에 고른 장소 id
 
       // Leaflet objects
       let map = null;
@@ -1188,13 +1176,13 @@
       const tripImageResetBtn = document.getElementById('tripImageResetBtn');
       const tripImageCancelBtn = document.getElementById('tripImageCancelBtn');
       const dayTabsContainer = document.getElementById('dayTabsContainer');
-      const activeDayHeading = document.getElementById('activeDayHeading');
-      const activeDayNum = document.getElementById('activeDayNum');
-      const dayStats = document.getElementById('dayStats');
       const gmapsRouteLink = document.getElementById('gmapsRouteLink');
       const deleteDayBtn = document.getElementById('deleteDayBtn');
       const placesListContainer = document.getElementById('placesListContainer');
       const openAddModalBtn = document.getElementById('openAddModalBtn');
+      const editActionBar = document.getElementById('editActionBar');
+      const editMoveBtn = document.getElementById('editMoveBtn');
+      const editDeleteBtn = document.getElementById('editDeleteBtn');
 
       // Modals
       const placeModal = document.getElementById('placeModal');
@@ -1218,7 +1206,6 @@
       const titleModal = document.getElementById('titleModal');
       const titleForm = document.getElementById('titleForm');
       const tripTitleInput = document.getElementById('tripTitleInput');
-      const tripSubtitleInput = document.getElementById('tripSubtitleInput');
       const tripStartInput = document.getElementById('tripStartInput');
       const tripEndInput = document.getElementById('tripEndInput');
       const cancelTitleModalBtn = document.getElementById('cancelTitleModalBtn');
@@ -1260,9 +1247,6 @@
       const moveForm = document.getElementById('moveForm');
       const movePlaceName = document.getElementById('movePlaceName');
       const moveDaySelect = document.getElementById('moveDaySelect');
-      const movePosField = document.getElementById('movePosField');
-      const movePosSelect = document.getElementById('movePosSelect');
-      const moveHint = document.getElementById('moveHint');
       const cancelMoveBtn = document.getElementById('cancelMoveBtn');
 
       const exportBtn = document.getElementById('exportBtn');
@@ -1564,10 +1548,12 @@
         return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(q)}`;
       }
 
-      function coordText(place) {
-        if (SheetSync.located(place)) return `${place.lat.toFixed(4)}, ${place.lng.toFixed(4)}`;
-        if (geoLocating.has(place)) return '<span class="text-blue-600 font-medium">위치 찾는 중…</span>';
-        return '<span class="text-amber-600 font-medium">위치 없음 · 수정에서 검색해 주세요</span>';
+      // 좌표가 없는 장소에만 한 줄 안내
+      function missingLocHtml(place) {
+        if (SheetSync.located(place)) return '';
+        return geoLocating.has(place)
+          ? '<p class="mt-1.5 text-[11px] font-medium text-blue-600">위치 찾는 중…</p>'
+          : '<p class="mt-1.5 text-[11px] font-medium text-amber-600">위치 없음 · 수정에서 검색해 주세요</p>';
       }
 
       // ---- 좌표 없는 장소의 위치를 자동으로 찾기 ----
@@ -1835,19 +1821,23 @@
         }
       }
 
-      // 장소 카드 맨 아래 줄: 좌표 · [다른 날로] · 구글지도
-      function placeFooterHtml(place, gmapsUrl) {
+      // 장소 카드 오른쪽 위: 구글 지도 · 수정
+      function placeIconsHtml(place) {
         return `
-          <div class="mt-2 flex items-center justify-between gap-2 text-[11px] text-slate-400">
-            <span class="min-w-0 truncate">${coordText(place)}</span>
-            <span class="shrink-0 inline-flex items-center gap-2.5">
-              <button type="button" data-action="move" class="inline-flex items-center gap-0.5 font-medium text-slate-500 hover:text-blue-600" title="다른 날이나 다른 순서로 옮기기">
-                <i data-lucide="calendar-days" class="w-3 h-3"></i>다른 날로
-              </button>
-              <a href="${escapeHtml(gmapsUrl)}" target="_blank" rel="noopener noreferrer" data-action="gmaps" class="text-blue-600 hover:underline font-medium inline-flex items-center gap-0.5">구글지도 ↗</a>
-            </span>
+          <div class="flex items-center shrink-0 -mr-1.5 -mt-1">
+            <a href="${escapeHtml(placeMapUrl(place))}" target="_blank" rel="noopener noreferrer" data-action="gmaps" class="p-1.5 text-slate-400 hover:text-blue-600 rounded-md" title="구글 지도에서 보기" aria-label="구글 지도에서 보기">
+              <i data-lucide="map" class="w-4 h-4"></i>
+            </a>
+            <button type="button" data-action="edit" class="p-1.5 text-slate-400 hover:text-slate-700 rounded-md" title="수정" aria-label="수정">
+              <i data-lucide="pencil" class="w-4 h-4"></i>
+            </button>
           </div>
         `;
+      }
+
+      // 편집 중 체크 상자
+      function checkBoxHtml(on) {
+        return `<span class="w-5 h-5 shrink-0 rounded-md border-2 flex items-center justify-center transition ${on ? 'bg-blue-600 border-blue-600 text-white' : 'bg-white border-slate-300 text-transparent'}"><i data-lucide="check" class="w-3.5 h-3.5" stroke-width="3"></i></span>`;
       }
 
       // 시작일~종료일만큼 Day가 있도록 채운다
@@ -2178,7 +2168,7 @@
       function openTrip(id) {
         const changed = id !== state.activeTripId;
         state.activeTripId = id;
-        if (changed) { selectedPlaceId = null; routeEditMode = false; }
+        if (changed) { selectedPlaceId = null; routeEditMode = false; editSelected.clear(); }
         saveState();
         hideTripList();
         if (!(history.state && history.state.tp === 'trip')) history.pushState({ tp: 'trip' }, '');
@@ -2253,31 +2243,17 @@
         const day = getActiveDay();
         const places = day ? day.places : [];
         const routePlaces = places.filter((p) => !p.excludeFromRoute);
-        const candidatePlaces = places.filter((p) => p.excludeFromRoute);
 
         tripTitleText.textContent = trip ? trip.title : 'Trip Planner';
-        tripSubtitleText.textContent = (trip && trip.subtitle) ? trip.subtitle : 'API 키 없이 바로 쓰는 날짜별 동선 지도';
+        // 제목 아래 줄: 여행 날짜만 (숙소 같은 설명은 넣지 않는다)
+        const dates = trip ? headerDatesText(trip) : '';
+        tripSubtitleText.textContent = dates;
+        tripSubtitleText.classList.toggle('hidden', !dates);
 
-        const date = day ? dayDateOf(trip, day) : null;
-        activeDayNum.textContent = day ? dayNumberOf(trip, day) : 1;
-        if (date) {
-          activeDayHeading.innerHTML = `${date.getMonth() + 1}월 ${date.getDate()}일 <span class="${weekdayTone(date) || 'text-slate-900'}">${WEEKDAY_SHORT[date.getDay()]}요일</span>`;
-        } else {
-          const custom = day && day.label && !/^Day\s*\d+$/i.test(day.label.trim()) ? day.label : '';
-          activeDayHeading.innerHTML = custom ? escapeHtml(custom) : '<span class="text-slate-500 font-semibold">날짜 미정</span>';
-        }
-
+        // 더보기 메뉴의 'Day N 경로 구글 지도로' · 'Day N 삭제'
+        const dayName = day ? `Day ${dayNumberOf(trip, day)}` : 'Day';
+        document.querySelectorAll('[data-day-name]').forEach((el) => { el.textContent = dayName; });
         const locatedRoute = routePlaces.filter(SheetSync.located);
-        let totalMeters = 0;
-        for (let i = 0; i < locatedRoute.length - 1; i++) {
-          totalMeters += haversineMeters(locatedRoute[i].lat, locatedRoute[i].lng, locatedRoute[i + 1].lat, locatedRoute[i + 1].lng);
-        }
-        const stat = (icon, text) => `<span class="inline-flex items-center gap-1 whitespace-nowrap"><i data-lucide="${icon}" class="w-3.5 h-3.5 opacity-70"></i><span>${text}</span></span>`;
-        dayStats.innerHTML = [
-          stat('map-pin', `동선 <b class="font-semibold text-slate-700">${routePlaces.length}</b>곳`),
-          candidatePlaces.length ? stat('utensils', `맛집 후보 <b class="font-semibold text-orange-600">${candidatePlaces.length}</b>`) : '',
-          locatedRoute.length >= 2 ? stat('route', `직선 <b class="font-semibold text-slate-700">${formatDistance(totalMeters)}</b>`) : ''
-        ].join('');
 
         // Update Google Maps multi-stop directions link (main route only)
         if (locatedRoute.length >= 2) {
@@ -2298,13 +2274,33 @@
 
         const dayCount = trip ? trip.days.length : 1;
         deleteDayBtn.disabled = dayCount <= 1;
-        deleteDayBtn.classList.toggle('opacity-30', dayCount <= 1);
+      }
+
+      // '2026.12.24(목) – 12.28(월) · 4박 5일'
+      function headerDatesText(trip) {
+        const ymd = (v) => {
+          const m = /(\d{4})\D+(\d{1,2})\D+(\d{1,2})/.exec(v || '');
+          const d = m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])) : null;
+          return d && !Number.isNaN(d.getTime()) ? d : null;
+        };
+        const a = ymd(trip.startDate);
+        if (!a) return '';
+        const fmt = (d, withYear) => `${withYear ? d.getFullYear() + '.' : ''}${d.getMonth() + 1}.${d.getDate()}(${WEEKDAY_SHORT[d.getDay()]})`;
+        const b = ymd(trip.endDate);
+        if (!b || b <= a) return fmt(a, true);
+        const nights = Math.round((b - a) / 86400000);
+        return `${fmt(a, true)} – ${fmt(b, b.getFullYear() !== a.getFullYear())} · ${nights}박 ${nights + 1}일`;
       }
 
       function renderPlacesList() {
         const day = getActiveDay();
         const places = day ? day.places : [];
         placesListContainer.innerHTML = '';
+
+        // 편집 중에 고른 장소 중 지금 보는 날에 없는 것(다른 날로 바꿨거나 지워진 것)은 뺀다
+        [...editSelected].forEach((id) => { if (!places.some((p) => p.id === id)) editSelected.delete(id); });
+        if (places.length === 0) routeEditMode = false;
+        renderEditActionBar();
 
         if (places.length === 0) {
           placesListContainer.innerHTML = `
@@ -2323,38 +2319,34 @@
         const routePlaces = places.filter((p) => !p.excludeFromRoute);
         const candidatePlaces = places.filter((p) => p.excludeFromRoute);
 
-        // 동선 순서 [편집] / 편집 중 안내 + [완료]
-        if (routePlaces.length < 2) routeEditMode = false;
-        if (routePlaces.length >= 2) {
-          const bar = document.createElement('div');
-          if (routeEditMode) {
-            bar.className = 'sticky top-0 z-40 mb-2 flex items-center gap-2 pl-3 pr-1.5 py-1.5 rounded-xl bg-blue-600 text-white shadow-md shadow-blue-600/25';
-            bar.innerHTML = `
-              <i data-lucide="arrow-up-down" class="w-4 h-4 shrink-0 opacity-90"></i>
-              <span class="flex-1 min-w-0 text-xs font-medium leading-snug break-keep">왼쪽 손잡이를 끌거나 ▲▼ 버튼으로 순서를 바꾸세요</span>
-              <button type="button" data-route-edit class="shrink-0 px-3.5 py-1.5 text-xs font-bold bg-white text-blue-700 hover:bg-blue-50 rounded-lg transition">완료</button>
-            `;
-          } else {
-            bar.className = 'flex items-center justify-between gap-2 mb-1.5';
-            bar.innerHTML = `
-              <span class="text-[11px] font-semibold text-slate-400">방문 순서</span>
-              <button type="button" data-route-edit class="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold text-slate-600 bg-white border border-slate-200 hover:border-blue-300 hover:text-blue-700 rounded-lg transition" title="장소 순서 바꾸기">
-                <i data-lucide="arrow-up-down" class="w-3.5 h-3.5"></i>편집
-              </button>
-            `;
+        if (routeEditMode) {
+          placesListContainer.appendChild(editTopBar(places));
+          routePlaces.forEach((place, idx) => placesListContainer.appendChild(editRow(place, idx, 'route')));
+          if (candidatePlaces.length) {
+            placesListContainer.appendChild(candidateHeader(candidatePlaces.length));
+            candidatePlaces.forEach((place, idx) => placesListContainer.appendChild(editRow(place, idx, 'cand')));
           }
-          bar.querySelector('[data-route-edit]').addEventListener('click', () => setRouteEditMode(!routeEditMode));
-          placesListContainer.appendChild(bar);
+          if (window.lucide) lucide.createIcons();
+          return;
         }
+
+        // [편집] 버튼
+        const editBar = document.createElement('div');
+        editBar.className = 'flex justify-end -mt-1';
+        editBar.innerHTML = `
+          <button type="button" class="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold text-slate-500 hover:text-blue-700 hover:bg-blue-50 rounded-lg transition" title="장소를 골라 날짜 이동·삭제, 순서 바꾸기">
+            <i data-lucide="list-checks" class="w-3.5 h-3.5"></i>편집
+          </button>
+        `;
+        editBar.querySelector('button').addEventListener('click', () => setRouteEditMode(true));
+        placesListContainer.appendChild(editBar);
 
         routePlaces.forEach((place, idx) => {
           const cat = CATEGORIES[place.category] || CATEGORIES.attraction;
           const isSelected = selectedPlaceId === place.id;
-          const gmapsUrl = placeMapUrl(place);
 
           const row = document.createElement('div');
           row.className = 'route-row relative';
-          row.dataset.routeRow = String(idx);
 
           const card = document.createElement('div');
           card.className = `place-card flex items-start gap-3 p-3 rounded-2xl bg-white border transition cursor-pointer ${
@@ -2362,84 +2354,37 @@
           }`;
 
           card.innerHTML = `
-            ${routeEditMode ? `
-            <div class="drag-handle self-stretch shrink-0 flex flex-col items-center gap-1.5 -my-3 -ml-3 py-3 pl-3 pr-1.5 rounded-l-2xl bg-blue-50/80 border-r border-blue-100" title="끌어서 순서 바꾸기">
-              <span class="w-6 h-6 mt-0.5 rounded-full text-white text-xs font-bold flex items-center justify-center shadow-xs" style="background-color:${cat.color};">${idx + 1}</span>
-              <i data-lucide="grip-vertical" class="w-4 h-4 text-blue-500"></i>
-            </div>` : `
-            <span class="w-6 h-6 mt-0.5 shrink-0 rounded-full text-white text-xs font-bold flex items-center justify-center shadow-xs" style="background-color:${cat.color};">${idx + 1}</span>`}
+            <span class="w-6 h-6 mt-0.5 shrink-0 rounded-full text-white text-xs font-bold flex items-center justify-center shadow-xs" style="background-color:${cat.color};">${idx + 1}</span>
             <div class="flex-1 min-w-0">
               <div class="flex items-start justify-between gap-2">
                 <div class="min-w-0">
                   <h3 class="text-sm font-bold text-slate-900 break-keep break-words">${escapeHtml(place.name)}</h3>
-                  <span class="inline-block mt-0.5 text-[11px] font-medium px-1.5 py-0.5 rounded-md ${cat.badgeBg}">${escapeHtml(cat.label)}</span>
-                  ${place.category === 'food' ? `<button type="button" data-action="exclude" class="ml-1 mt-0.5 px-1.5 py-0.5 text-[11px] font-semibold bg-white text-orange-700 border border-orange-200 hover:bg-orange-50 rounded-md transition" title="화살표 동선에서 빼고 맛집 후보로 돌려놓기">맛집 후보로</button>` : ''}
+                  <div class="mt-0.5 flex flex-wrap items-center gap-1">
+                    <span class="text-[11px] font-medium px-1.5 py-0.5 rounded-md ${cat.badgeBg}">${escapeHtml(cat.label)}</span>
+                    ${place.category === 'food' ? `<button type="button" data-action="exclude" class="px-1.5 py-0.5 text-[11px] font-semibold bg-white text-orange-700 border border-orange-200 hover:bg-orange-50 rounded-md transition" title="화살표 동선에서 빼고 맛집 후보로 돌려놓기">맛집 후보로</button>` : ''}
+                  </div>
                 </div>
-                <div class="flex items-center gap-0.5 shrink-0">
-                  ${routeEditMode ? `
-                  <button type="button" data-action="up" data-idx="${idx}" ${idx === 0 ? 'disabled' : ''} class="p-1 text-blue-600 bg-blue-50 hover:bg-blue-100 disabled:opacity-25 rounded-md" title="위로 이동">
-                    <i data-lucide="chevron-up" class="w-4 h-4"></i>
-                  </button>
-                  <button type="button" data-action="down" data-idx="${idx}" ${idx === routePlaces.length - 1 ? 'disabled' : ''} class="p-1 text-blue-600 bg-blue-50 hover:bg-blue-100 disabled:opacity-25 rounded-md" title="아래로 이동">
-                    <i data-lucide="chevron-down" class="w-4 h-4"></i>
-                  </button>` : ''}
-                  <button type="button" data-action="edit" data-id="${place.id}" class="p-1 text-slate-400 hover:text-slate-700 rounded-md" title="수정">
-                    <i data-lucide="pencil" class="w-3.5 h-3.5"></i>
-                  </button>
-                  <button type="button" data-action="delete" data-id="${place.id}" class="p-1 text-slate-400 hover:text-red-600 rounded-md" title="삭제">
-                    <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
-                  </button>
-                </div>
+                ${placeIconsHtml(place)}
               </div>
-              ${place.time || place.memo ? `<p class="mt-1.5 text-xs text-slate-600 leading-relaxed flex items-start gap-1">${place.time ? `<span class="shrink-0 px-1.5 py-px rounded-md bg-blue-50 text-blue-700 font-semibold">${escapeHtml(place.time)}</span>` : '<i data-lucide="align-left" class="w-3 h-3 mt-0.5 text-slate-400 shrink-0"></i>'}<span class="min-w-0 whitespace-pre-line break-keep break-words">${escapeHtml(place.memo || '')}</span></p>` : ''}
-              ${placeFooterHtml(place, gmapsUrl)}
+              ${place.time || place.memo ? `<p class="mt-1.5 text-xs text-slate-600 leading-relaxed flex items-start gap-1">${place.time ? `<span class="shrink-0 px-1.5 py-px rounded-md bg-blue-50 text-blue-700 font-semibold">${escapeHtml(place.time)}</span>` : ''}<span class="min-w-0 whitespace-pre-line break-keep break-words">${escapeHtml(place.memo || '')}</span></p>` : ''}
+              ${missingLocHtml(place)}
             </div>
           `;
 
-          // Card click focuses marker
           card.addEventListener('click', (e) => {
-            if (suppressCardClick) return;
             if (e.target.closest('button') || e.target.closest('a')) return;
-            selectedPlaceId = place.id;
-            renderPlacesList();
-            renderMap(false);
-            if (map && markerById[place.id] && SheetSync.located(place)) {
-              map.flyTo([place.lat, place.lng], Math.max(map.getZoom(), 14), { duration: 0.5 });
-              markerById[place.id].openPopup();
-            }
+            focusPlace(place);
           });
-
-          // Action buttons inside card
           card.querySelectorAll('button[data-action]').forEach((btn) => {
             btn.addEventListener('click', (e) => {
               e.stopPropagation();
-              const action = btn.dataset.action;
-              if (action === 'up') movePlace(idx, idx - 1);
-              else if (action === 'down') movePlace(idx, idx + 1);
-              else if (action === 'move') openMoveModal(place.id);
-              else if (action === 'exclude') returnToCandidates(place.id);
-              else if (action === 'edit') openEditModal(place.id);
-              else if (action === 'delete') deletePlace(place.id);
+              if (btn.dataset.action === 'exclude') returnToCandidates(place.id);
+              else if (btn.dataset.action === 'edit') openEditModal(place.id);
             });
           });
-
-          // 순서 바꾸기 ([편집] 중에만): 손잡이는 손가락·마우스 모두 바로 끌기, 마우스는 카드 아무 곳이나 끌어도 됨
-          if (routeEditMode) {
-            card.querySelector('.drag-handle').addEventListener('pointerdown', (e) => {
-              if (e.button !== 0) return;
-              e.preventDefault();
-              beginReorder(e, row, idx, 0);
-            });
-            card.addEventListener('pointerdown', (e) => {
-              if (e.pointerType !== 'mouse' || e.button !== 0 || reorder) return;
-              if (e.target.closest('button, a, .drag-handle')) return;
-              beginReorder(e, row, idx, 6);
-            });
-          }
-
           row.appendChild(card);
 
-          // Distance pill connector between stops
+          // 다음 장소까지 거리 · 길찾기
           if (idx < routePlaces.length - 1) {
             const nextPlace = routePlaces[idx + 1];
             const bothLocated = SheetSync.located(place) && SheetSync.located(nextPlace);
@@ -2463,74 +2408,43 @@
           placesListContainer.appendChild(row);
         });
 
-        // Candidate restaurant pins section (no route arrows)
+        // 맛집 후보 (화살표 동선에는 안 들어감)
         if (candidatePlaces.length > 0) {
-          const sectionHeader = document.createElement('div');
-          sectionHeader.className = 'pt-3 pb-1.5 flex items-center justify-between';
-          sectionHeader.innerHTML = `
-            <span class="text-xs font-bold text-orange-700 flex items-center gap-1.5">
-              <span>🍽️</span>
-              <span>주변 추천 맛집 후보 (${candidatePlaces.length}곳)</span>
-            </span>
-            <span class="text-[11px] text-slate-400">화살표 보류</span>
-          `;
-          placesListContainer.appendChild(sectionHeader);
+          placesListContainer.appendChild(candidateHeader(candidatePlaces.length));
 
           candidatePlaces.forEach((place) => {
             const isSelected = selectedPlaceId === place.id;
-            const emojiChar = place.emoji || '🍽️';
-            const gmapsUrl = placeMapUrl(place);
             const summary = SheetSync.foodSummary(place);
 
             const card = document.createElement('div');
-            card.className = `place-card flex items-start gap-3 p-3 rounded-2xl bg-orange-50/40 border transition cursor-pointer mb-2 ${
+            card.className = `place-card flex items-start gap-3 p-3 rounded-2xl bg-orange-50/40 border transition cursor-pointer mb-1.5 ${
               isSelected ? 'border-orange-500 ring-2 ring-orange-100 shadow-sm' : 'border-orange-200/80 hover:border-orange-300 shadow-xs'
             }`;
 
             card.innerHTML = `
-              <div class="flex flex-col items-center shrink-0 pt-0.5">
-                <span class="w-6 h-6 rounded-full bg-white border border-orange-400 text-xs flex items-center justify-center shadow-xs">${emojiChar}</span>
-              </div>
+              <span class="w-6 h-6 mt-0.5 shrink-0 rounded-full bg-white border border-orange-400 text-xs flex items-center justify-center shadow-xs">${place.emoji || '🍽️'}</span>
               <div class="flex-1 min-w-0">
                 <div class="flex items-start justify-between gap-2">
                   <div class="min-w-0">
                     <h3 class="text-sm font-bold text-slate-900 break-keep break-words">${escapeHtml(place.name)}</h3>
-                    <span class="inline-block mt-0.5 text-[11px] font-medium px-1.5 py-0.5 rounded-md bg-orange-100 text-orange-700">맛집 후보</span>
+                    <button type="button" data-action="include" class="mt-0.5 px-1.5 py-0.5 text-[11px] font-semibold bg-white text-orange-700 border border-orange-200 hover:bg-orange-100 rounded-md transition" title="화살표 동선에 포함">동선 포함</button>
                   </div>
-                  <div class="flex items-center gap-1 shrink-0">
-                    <button type="button" data-action="include" data-id="${place.id}" class="px-2 py-1 text-[11px] font-semibold bg-white text-orange-700 border border-orange-200 hover:bg-orange-100 rounded-lg transition" title="화살표 동선에 포함">동선 포함</button>
-                    <button type="button" data-action="edit" data-id="${place.id}" class="p-1 text-slate-400 hover:text-slate-700 rounded-md" title="수정">
-                      <i data-lucide="pencil" class="w-3.5 h-3.5"></i>
-                    </button>
-                    <button type="button" data-action="delete" data-id="${place.id}" class="p-1 text-slate-400 hover:text-red-600 rounded-md" title="삭제">
-                      <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
-                    </button>
-                  </div>
+                  ${placeIconsHtml(place)}
                 </div>
                 ${summary ? `<p class="mt-1.5 text-xs text-slate-600 leading-relaxed whitespace-pre-line break-keep break-words">${escapeHtml(summary)}</p>` : ''}
-                ${placeFooterHtml(place, gmapsUrl)}
+                ${missingLocHtml(place)}
               </div>
             `;
 
             card.addEventListener('click', (e) => {
               if (e.target.closest('button') || e.target.closest('a')) return;
-              selectedPlaceId = place.id;
-              renderPlacesList();
-              renderMap(false);
-              if (map && markerById[place.id] && SheetSync.located(place)) {
-                map.flyTo([place.lat, place.lng], Math.max(map.getZoom(), 14), { duration: 0.5 });
-                markerById[place.id].openPopup();
-              }
+              focusPlace(place);
             });
-
             card.querySelectorAll('button[data-action]').forEach((btn) => {
               btn.addEventListener('click', (e) => {
                 e.stopPropagation();
-                const action = btn.dataset.action;
-                if (action === 'include') includeCandidateInRoute(place.id);
-                else if (action === 'move') openMoveModal(place.id);
-                else if (action === 'edit') openEditModal(place.id);
-                else if (action === 'delete') deletePlace(place.id);
+                if (btn.dataset.action === 'include') includeCandidateInRoute(place.id);
+                else if (btn.dataset.action === 'edit') openEditModal(place.id);
               });
             });
 
@@ -2540,6 +2454,118 @@
 
         if (window.lucide) lucide.createIcons();
       }
+
+      // 카드를 누르면 지도에서 그 장소로
+      function focusPlace(place) {
+        selectedPlaceId = place.id;
+        renderPlacesList();
+        renderMap(false);
+        if (map && markerById[place.id] && SheetSync.located(place)) {
+          map.flyTo([place.lat, place.lng], Math.max(map.getZoom(), 14), { duration: 0.5 });
+          markerById[place.id].openPopup();
+        }
+      }
+
+      function candidateHeader(count) {
+        const el = document.createElement('div');
+        el.className = 'pt-3 pb-1.5 text-xs font-bold text-orange-700';
+        el.textContent = `🍽️ 맛집 후보 ${count}곳`;
+        return el;
+      }
+
+      // ---- [편집]: 장소를 골라 날짜 이동·삭제, ≡ 손잡이로 같은 날 안에서 순서 바꾸기 ----
+      function editTopBar(places) {
+        const n = editSelected.size;
+        const all = places.every((p) => editSelected.has(p.id));
+        const bar = document.createElement('div');
+        bar.className = 'sticky top-0 z-40 mb-1.5 flex items-center gap-2 pl-1.5 pr-1.5 py-1.5 rounded-xl bg-white/95 backdrop-blur border border-slate-200 shadow-sm';
+        bar.innerHTML = `
+          <button type="button" data-edit="all" class="shrink-0 inline-flex items-center gap-2 px-1.5 py-1 rounded-lg hover:bg-slate-50 text-xs font-semibold text-slate-700">
+            ${checkBoxHtml(all)}전체
+          </button>
+          <span class="flex-1 min-w-0 text-xs text-slate-500 truncate">${n ? `<b class="font-bold text-blue-700">${n}곳</b> 선택` : '≡ 를 끌어서 순서 변경'}</span>
+          <button type="button" data-edit="done" class="shrink-0 px-3.5 py-1.5 text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 rounded-lg transition">완료</button>
+        `;
+        bar.querySelector('[data-edit="all"]').addEventListener('click', () => {
+          if (all) editSelected.clear();
+          else places.forEach((p) => editSelected.add(p.id));
+          renderPlacesList();
+        });
+        bar.querySelector('[data-edit="done"]').addEventListener('click', () => setRouteEditMode(false));
+        return bar;
+      }
+
+      function editRow(place, idx, group) {
+        const cat = CATEGORIES[place.category] || CATEGORIES.attraction;
+        const on = editSelected.has(place.id);
+        const row = document.createElement('div');
+        row.className = 'route-row relative';
+        row.dataset.group = group;
+        const card = document.createElement('div');
+        card.className = `place-card flex items-center gap-2.5 pl-3 rounded-xl border cursor-pointer select-none transition ${
+          on ? 'bg-blue-50 border-blue-300' : 'bg-white border-slate-200 hover:border-slate-300'
+        }`;
+        const marker = group === 'route'
+          ? `<span class="w-6 h-6 shrink-0 rounded-full text-white text-xs font-bold flex items-center justify-center" style="background-color:${cat.color};">${idx + 1}</span>`
+          : `<span class="w-6 h-6 shrink-0 rounded-full bg-white border border-orange-400 text-xs flex items-center justify-center">${place.emoji || '🍽️'}</span>`;
+        card.innerHTML = `
+          ${checkBoxHtml(on)}
+          ${marker}
+          <p class="flex-1 min-w-0 py-3 text-sm font-semibold text-slate-900 truncate">${place.time ? `<span class="mr-1 text-[11px] font-bold text-blue-700">${escapeHtml(place.time)}</span>` : ''}${escapeHtml(place.name)}</p>
+          <span class="drag-handle shrink-0 self-stretch flex items-center px-3.5 text-slate-400 hover:text-slate-600" title="끌어서 순서 바꾸기" aria-label="끌어서 순서 바꾸기">
+            <i data-lucide="menu" class="w-5 h-5"></i>
+          </span>
+        `;
+        card.addEventListener('click', (e) => {
+          if (suppressCardClick || e.target.closest('.drag-handle')) return;
+          if (on) editSelected.delete(place.id);
+          else editSelected.add(place.id);
+          renderPlacesList();
+        });
+        // 손잡이는 손가락·마우스 모두 바로 끌기, 마우스는 줄 아무 곳이나 끌어도 됨
+        card.querySelector('.drag-handle').addEventListener('pointerdown', (e) => {
+          if (e.button !== 0) return;
+          e.preventDefault();
+          beginReorder(e, row, idx, 0);
+        });
+        card.addEventListener('pointerdown', (e) => {
+          if (e.pointerType !== 'mouse' || e.button !== 0 || reorder) return;
+          if (e.target.closest('.drag-handle')) return;
+          beginReorder(e, row, idx, 6);
+        });
+        row.appendChild(card);
+        return row;
+      }
+
+      function renderEditActionBar() {
+        editActionBar.classList.toggle('hidden', !routeEditMode);
+        openAddModalBtn.classList.toggle('hidden', routeEditMode);
+        editMoveBtn.disabled = editSelected.size === 0;
+        editDeleteBtn.disabled = editSelected.size === 0;
+      }
+
+      editMoveBtn.addEventListener('click', openMoveModal);
+      editDeleteBtn.addEventListener('click', () => {
+        const day = getActiveDay();
+        const picked = day ? day.places.filter((p) => editSelected.has(p.id)) : [];
+        if (!picked.length) return;
+        const ids = new Set(picked.map((p) => p.id));
+        openConfirmModal(
+          '장소 삭제',
+          picked.length === 1 ? `'${picked[0].name}'을(를) 삭제할까요?` : `고른 ${picked.length}곳을 삭제할까요?`,
+          () => {
+            const d = getActiveDay();
+            if (!d) return;
+            d.places = d.places.filter((p) => !ids.has(p.id));
+            if (ids.has(selectedPlaceId)) selectedPlaceId = null;
+            editSelected.clear();
+            saveState();
+            renderAll(false);
+            showToast(`${picked.length}곳을 삭제했어요.`);
+          },
+          { okText: '삭제' }
+        );
+      });
 
       function includeCandidateInRoute(placeId) {
         const day = getActiveDay();
@@ -2582,21 +2608,24 @@
 
       function setRouteEditMode(on) {
         routeEditMode = !!on;
+        editSelected.clear();
         renderPlacesList();
       }
 
-      function movePlace(fromIdx, toIdx) {
+      // 같은 날 안에서 순서 바꾸기 (group: 'route' 동선 / 'cand' 맛집 후보)
+      function movePlace(fromIdx, toIdx, group) {
         const day = getActiveDay();
         if (!day) return;
         const routePlaces = day.places.filter((p) => !p.excludeFromRoute);
         const candidatePlaces = day.places.filter((p) => p.excludeFromRoute);
-        if (toIdx < 0 || toIdx >= routePlaces.length) return;
-        const [moved] = routePlaces.splice(fromIdx, 1);
-        routePlaces.splice(toIdx, 0, moved);
+        const list = group === 'cand' ? candidatePlaces : routePlaces;
+        if (toIdx < 0 || toIdx >= list.length) return;
+        const [moved] = list.splice(fromIdx, 1);
+        list.splice(toIdx, 0, moved);
         day.places = [...routePlaces, ...candidatePlaces];
         saveState();
         renderAll(false);
-        showToast('이동 순서가 변경되었습니다.');
+        showToast('순서를 바꿨어요.');
       }
 
       // ---- 끌어서 순서 바꾸기 (마우스·손가락 공용, pointer events) ----
@@ -2611,10 +2640,10 @@
       // threshold 가 0 이면 바로 끌기 시작, 아니면 그만큼 움직였을 때 시작 (마우스로 카드를 누르기만 한 경우와 구분)
       function beginReorder(e, row, idx, threshold) {
         if (reorder) return;
-        const rows = [...placesListContainer.querySelectorAll('.route-row')];
+        const rows = [...placesListContainer.querySelectorAll('.route-row')].filter((el) => el.dataset.group === row.dataset.group);
         if (rows.length < 2) return;
         reorder = {
-          row, rows, from: idx, to: idx, pointerId: e.pointerId,
+          row, rows, group: row.dataset.group, from: idx, to: idx, pointerId: e.pointerId,
           startX: e.clientX, startY: e.clientY, lastY: e.clientY,
           threshold, started: false, raf: 0
         };
@@ -2701,57 +2730,34 @@
         suppressCardClick = true;
         setTimeout(() => { suppressCardClick = false; }, 350);
         // 끄는 도중 시트 동기화로 목록이 새로 그려졌으면 옮기지 않는다
-        if (e.type === 'pointerup' && r.to !== r.from && r.row.isConnected) movePlace(r.from, r.to);
+        if (e.type === 'pointerup' && r.to !== r.from && r.row.isConnected) movePlace(r.from, r.to, r.group);
       }
 
-      // ---- 다른 날(또는 다른 순서)로 옮기기 ----
-      function openMoveModal(placeId) {
+      // ---- 고른 장소를 다른 날로 옮기기 ----
+      function openMoveModal() {
         const trip = getActiveTrip();
         const day = getActiveDay();
-        const place = day && day.places.find((p) => p.id === placeId);
-        if (!trip || !place) return;
-        movingPlaceId = placeId;
-        movePlaceName.textContent = place.name;
-        moveDaySelect.innerHTML = trip.days
-          .map((d) => `<option value="${escapeHtml(d.id)}">${escapeHtml(dayLabelOf(trip, d))}${d.id === day.id ? ' · 지금 보는 날' : ''}</option>`)
-          .join('');
-        // 보통 다른 날로 옮기므로 다음 날(마지막 날이면 전날)을 먼저 골라 둔다
-        const i = trip.days.indexOf(day);
-        moveDaySelect.value = (trip.days[i + 1] || trip.days[i - 1] || day).id;
-        renderMovePositions();
-        moveModal.classList.remove('hidden');
-      }
-
-      function renderMovePositions() {
-        const trip = getActiveTrip();
-        const day = getActiveDay();
-        const place = day && day.places.find((p) => p.id === movingPlaceId);
-        const target = trip && trip.days.find((d) => d.id === moveDaySelect.value);
-        if (!place || !target) return;
-        if (place.excludeFromRoute) {
-          movePosField.classList.add('hidden');
-          moveHint.textContent = '맛집 후보는 옮긴 날의 맛집 후보 목록에 들어가요.';
-          moveHint.classList.remove('hidden');
+        const picked = day ? day.places.filter((p) => editSelected.has(p.id)) : [];
+        if (!trip || !picked.length) return;
+        const others = trip.days.filter((d) => d !== day);
+        if (!others.length) {
+          showToast('옮길 다른 날이 없어요. 위쪽 + Day로 날을 먼저 추가해 주세요.');
           return;
         }
-        movePosField.classList.remove('hidden');
-        moveHint.classList.add('hidden');
-        const others = target.places.filter((p) => !p.excludeFromRoute && p.id !== place.id);
-        movePosSelect.innerHTML = [
-          '<option value="0">1번 · 맨 앞</option>',
-          ...others.map((p, k) => `<option value="${k + 1}">${k + 2}번 · ${k === others.length - 1 ? '맨 뒤 · ' : ''}${escapeHtml(p.name)} 다음</option>`)
-        ].join('');
-        // 같은 날이면 지금 자리, 다른 날이면 맨 뒤
-        const cur = target.places.filter((p) => !p.excludeFromRoute).indexOf(place);
-        movePosSelect.value = String(cur >= 0 ? cur : others.length);
+        movePlaceName.textContent = picked.length === 1 ? picked[0].name : `${picked[0].name} 외 ${picked.length - 1}곳`;
+        moveDaySelect.innerHTML = others
+          .map((d) => `<option value="${escapeHtml(d.id)}">${escapeHtml(dayLabelOf(trip, d))}</option>`)
+          .join('');
+        // 보통 다음 날로 옮기므로 다음 날(마지막 날이면 전날)을 먼저 골라 둔다
+        const i = trip.days.indexOf(day);
+        moveDaySelect.value = (trip.days[i + 1] || trip.days[i - 1] || others[0]).id;
+        moveModal.classList.remove('hidden');
       }
 
       function closeMoveModal() {
         moveModal.classList.add('hidden');
-        movingPlaceId = null;
       }
 
-      moveDaySelect.addEventListener('change', renderMovePositions);
       cancelMoveBtn.addEventListener('click', closeMoveModal);
       moveModal.addEventListener('click', (e) => {
         if (e.target === moveModal) closeMoveModal();
@@ -2760,35 +2766,23 @@
         e.preventDefault();
         const trip = getActiveTrip();
         const from = getActiveDay();
-        const place = from && from.places.find((p) => p.id === movingPlaceId);
         const target = trip && trip.days.find((d) => d.id === moveDaySelect.value);
-        const pos = parseInt(movePosSelect.value, 10) || 0;
+        const picked = from ? from.places.filter((p) => editSelected.has(p.id)) : [];
         closeMoveModal();
-        if (!place || !target) return;
-        from.places = from.places.filter((p) => p !== place);
-        if (place.excludeFromRoute) {
-          target.places.push(place);
-        } else {
-          const route = target.places.filter((p) => !p.excludeFromRoute);
-          const candidates = target.places.filter((p) => p.excludeFromRoute);
-          route.splice(Math.min(pos, route.length), 0, place);
-          target.places = [...route, ...candidates];
-        }
-        if (target !== from && selectedPlaceId === place.id) selectedPlaceId = null;
+        if (!target || target === from || !picked.length) return;
+        const ids = new Set(picked.map((p) => p.id));
+        from.places = from.places.filter((p) => !ids.has(p.id));
+        // 동선 장소는 그날 동선 맨 뒤에, 맛집 후보는 맛집 후보 맨 뒤에 (고른 순서 그대로)
+        target.places = [
+          ...target.places.filter((p) => !p.excludeFromRoute), ...picked.filter((p) => !p.excludeFromRoute),
+          ...target.places.filter((p) => p.excludeFromRoute), ...picked.filter((p) => p.excludeFromRoute)
+        ];
+        if (ids.has(selectedPlaceId)) selectedPlaceId = null;
+        editSelected.clear();
         saveState();
         renderAll(false);
-        showToast(target === from ? '순서를 바꿨어요.' : `'${place.name}'을(를) ${dayLabelOf(trip, target)}로 옮겼어요.`);
+        showToast(`${picked.length}곳을 ${dayLabelOf(trip, target)}로 옮겼어요.`);
       });
-
-      function deletePlace(placeId) {
-        const day = getActiveDay();
-        if (!day) return;
-        day.places = day.places.filter((p) => p.id !== placeId);
-        if (selectedPlaceId === placeId) selectedPlaceId = null;
-        saveState();
-        renderAll(false);
-        showToast('장소가 삭제되었습니다.');
-      }
 
       function openAddModal(presetCoords) {
         editingPlaceId = null;
@@ -3047,6 +3041,12 @@
             history.pushState({ tp: 'trip' }, '');
             return;
           }
+          // 편집 중이면 편집만 끝낸다
+          if (routeEditMode) {
+            history.pushState({ tp: 'trip' }, '');
+            setRouteEditMode(false);
+            return;
+          }
           showTripList();
         } else if (tp === 'trip' && tripListOpen()) {
           hideTripList();
@@ -3158,7 +3158,6 @@
         moreMenu.classList.add('hidden');
         const trip = getActiveTrip();
         tripTitleInput.value = trip ? trip.title : '';
-        tripSubtitleInput.value = trip ? trip.subtitle || '' : '';
         tripStartInput.value = trip ? toDateInputValue(trip.startDate) : '';
         tripEndInput.value = trip ? toDateInputValue(trip.endDate) : '';
         titleModal.classList.remove('hidden');
@@ -3173,7 +3172,6 @@
         const val = tripTitleInput.value.trim();
         if (trip && val) {
           trip.title = val;
-          trip.subtitle = tripSubtitleInput.value.trim();
           trip.startDate = tripStartInput.value;
           trip.endDate = tripEndInput.value && tripEndInput.value >= tripStartInput.value ? tripEndInput.value : '';
           ensureDaysForDates(trip);
@@ -3403,7 +3401,7 @@
           moreMenuBtn.setAttribute('aria-expanded', 'false');
         }
       });
-      [exportBtn, resetBtn].forEach((el) => el.addEventListener('click', () => moreMenu.classList.add('hidden')));
+      [exportBtn, resetBtn, gmapsRouteLink, deleteDayBtn].forEach((el) => el.addEventListener('click', () => moreMenu.classList.add('hidden')));
       importInput.addEventListener('click', () => moreMenu.classList.add('hidden'));
 
       copyScriptBtn.addEventListener('click', () => {
