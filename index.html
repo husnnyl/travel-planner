@@ -178,7 +178,14 @@
     .leaflet-tooltip.travel-tip::before {
       display: none;
     }
-    /* 장소 이름은 많이 확대했을 때만 */
+    /* 도시 이름은 중간 배율부터, 장소 이름은 많이 확대했을 때만 */
+    .leaflet-tooltip.travel-city-tip {
+      display: none;
+      font-size: 12px;
+    }
+    .tm-city-names .leaflet-tooltip.travel-city-tip {
+      display: block;
+    }
     .leaflet-tooltip.travel-place-tip {
       display: none;
       padding: 1px 6px;
@@ -3055,13 +3062,15 @@
       // ---- 내 여행기록 지도 ----
       // 여행 동선의 장소(좌표 있는 것)를 모두 지도에 찍는다. 넓게 보면 도시마다 핀 하나, 확대하면 장소 하나하나.
       // 도시: 8km 안쪽 장소끼리 묶고, 묶음 가운데 좌표로 오픈스트리트맵(Nominatim)에 도시 이름을 한글로 물어
-      // 이름이 같은 묶음(넓은 도시)은 한 도시로 합친다. 방문 기간은 그 도시 장소가 있는 Day 날짜로 낸다. 이름은 이 기기에 기억해 둔다.
+      // 이름이 같은 묶음(넓은 도시)은 한 도시로 합친다. 이름은 이 기기에 기억해 둔다.
       const travelMapView = document.getElementById('travelMapView');
       const travelMapEl = document.getElementById('travelMap');
       const travelMapList = document.getElementById('travelMapList');
       const travelMapSummary = document.getElementById('travelMapSummary');
-      const CITY_CACHE_KEY = 'trip_planner_city_names';
+      const CITY_CACHE_KEY = 'trip_planner_city_names_v2';
       const CITY_RADIUS_M = 8000;
+      const SATELLITE_M = 40000;    // 여행의 중심 도시에서 이 거리 안의 작은 마을은 그 도시로 친다
+      const CITY_LABEL_ZOOM = 6;    // 이 배율부터 도시 이름이 보인다(더 넓게 보면 핀만)
       const PLACE_ZOOM = 10;        // 이 배율부터 도시 핀 대신 장소 하나하나
       const PLACE_LABEL_ZOOM = 14;  // 이 배율부터 장소 이름도 늘 보인다
       const TRAVEL_COLORS = { past: '#2563eb', upcoming: '#f59e0b', undated: '#94a3b8' };
@@ -3083,6 +3092,27 @@
       }
       const cityKey = (c) => `${c.lat.toFixed(2)},${c.lng.toFixed(2)}`;
       const flagOf = (cc) => (/^[a-z]{2}$/i.test(cc || '') ? cc.toUpperCase().replace(/./g, (ch) => String.fromCodePoint(127397 + ch.charCodeAt(0))) : '');
+      const hasHangul = (v) => /[가-힣]/.test(v || '');
+
+      // 오픈스트리트맵 주소 → 한국어 도시 이름.
+      // 도시·마을 이름이 한국어로 없으면(예: 몰디브 리조트 섬, 환초) 나라 이름으로 대신한다.
+      function cityFromAddress(a) {
+        const country = a.country || '';
+        const cc = (a.country_code || '').toLowerCase();
+        let name = '';
+        let kind = 'country';
+        if (hasHangul(a.city)) { name = a.city; kind = 'city'; }
+        else if (hasHangul(a.town)) { name = a.town; kind = 'town'; }
+        else if (hasHangul(a.village)) { name = a.village; kind = 'town'; }
+        if (name) {
+          name = name.replace(/(특별시|광역시|특별자치시)$/, '');                 // 서울특별시 → 서울
+          if (cc === 'jp' && /구$/.test(name)) { name = '도쿄'; kind = 'city'; }  // 도쿄 23구는 구마다 도시로 나온다
+          if (cc === 'jp' && name.length > 3) name = name.replace(/(마치|무라)$/, ''); // 하코네마치 → 하코네
+        } else {
+          name = country;
+        }
+        return { name, country, cc, kind };
+      }
 
       function buildTravelCities() {
         const today = parseYMD(localDateStr(new Date()));
@@ -3125,9 +3155,38 @@
             failed: !!(named && !named.name),
             country: named ? named.country : '',
             cc: named ? named.cc : '',
+            kind: named ? named.kind : '',
             stops: g.stops.slice()
           });
         });
+
+        // 2-1) 작은 마을(루강진·장화시 같은 town)이나 나라 이름만 아는 곳은, 같은 여행에서 장소가 가장 많은
+        //      '도시'가 40km 안이면 그 도시로 친다 (예: 타이중 여행 중 들른 루강 → 타이중시)
+        const centerOf = (c) => ({
+          lat: c.stops.reduce((sum, s) => sum + s.place.lat, 0) / c.stops.length,
+          lng: c.stops.reduce((sum, s) => sum + s.place.lng, 0) / c.stops.length
+        });
+        const mainCityOf = new Map();
+        state.trips.forEach((trip) => {
+          let best = null;
+          let bestN = 0;
+          cities.forEach((c) => {
+            if (c.kind !== 'city') return;
+            const n = c.stops.filter((s) => s.trip.id === trip.id).length;
+            if (n > bestN) { best = c; bestN = n; }
+          });
+          if (best) mainCityOf.set(trip.id, { city: best, ...centerOf(best) });
+        });
+        cities.forEach((c) => {
+          if (!c.name || c.kind === 'city') return;
+          c.stops = c.stops.filter((s) => {
+            const main = mainCityOf.get(s.trip.id);
+            if (!main || main.city.cc !== c.cc || haversineMeters(main.lat, main.lng, s.place.lat, s.place.lng) > SATELLITE_M) return true;
+            main.city.stops.push(s);
+            return false;
+          });
+        });
+        for (let i = cities.length - 1; i >= 0; i--) if (!cities[i].stops.length) cities.splice(i, 1);
 
         // 3) 도시마다 여행별 방문 기간. 한 도시에만 머문 여행은 여행 전체 기간으로
         const citiesPerTrip = {};
@@ -3169,8 +3228,9 @@
 
       // 이름을 아직 모르면 '확인 중', 찾지 못했으면 첫 장소 이름 + '부근'
       const cityName = (c) => c.name || (c.failed ? `${c.stops[0].place.name || '장소'} 부근` : '도시 확인 중…');
-      const countryCity = (c) => [c.country ? `${flagOf(c.cc)} ${c.country}` : '', cityName(c)].filter(Boolean).join(' ');
-      const visitTag = (v) => v.status === 'upcoming' ? ' <span class="text-amber-600 font-semibold">예정</span>' : '';
+      // 나라 이름만 아는 곳(예: 몰디브)은 나라를 두 번 쓰지 않는다
+      const onlyCountry = (c) => !!c.name && c.name === c.country;
+      const countryCity = (c) => onlyCountry(c) ? `${flagOf(c.cc)} ${c.country}` : [c.country ? `${flagOf(c.cc)} ${c.country}` : '', cityName(c)].filter(Boolean).join(' ');
 
       const stopPopupHtml = (s) => `
         <div style="min-width:180px">
@@ -3193,18 +3253,12 @@
             + (travelCities.some((c) => !c.name && !c.failed) ? ' · 도시 이름 찾는 중…' : '')
           : '아직 지도에 표시할 장소가 없어요. 여행에 장소를 추가해 보세요.';
 
-        // 아래 목록: 나라 + 도시, 그 밑에 방문 기간
-        travelMapList.innerHTML = travelCities.map((c, i) => {
-          const periods = [...new Set(c.visits.map((v) => fmtRange(v.start, v.end) + visitTag(v)))];
-          return `
-          <button type="button" data-city="${i}" class="w-full flex items-start gap-3 px-2 py-2.5 rounded-xl hover:bg-slate-50 text-left transition">
-            <span class="mt-1 w-3 h-3 shrink-0 rounded-full" style="background:${TRAVEL_COLORS[c.status]}"></span>
-            <span class="min-w-0 flex-1">
-              <span class="block text-sm">${c.country ? `<span class="font-medium text-slate-500">${flagOf(c.cc)} ${escapeHtml(c.country)}</span> ` : ''}<span class="font-bold ${c.name ? 'text-slate-900' : 'text-slate-400'}">${escapeHtml(cityName(c))}</span></span>
-              ${periods.map((p) => `<span class="block mt-0.5 text-xs text-slate-500">${p}</span>`).join('')}
-            </span>
-          </button>`;
-        }).join('');
+        // 아래 목록: 나라 + 도시
+        travelMapList.innerHTML = travelCities.map((c, i) => `
+          <button type="button" data-city="${i}" class="w-full flex items-center gap-3 px-2 py-2.5 rounded-xl hover:bg-slate-50 text-left transition">
+            <span class="w-3 h-3 shrink-0 rounded-full" style="background:${TRAVEL_COLORS[c.status]}"></span>
+            <span class="min-w-0 flex-1 truncate text-sm">${c.country ? `<span class="font-medium text-slate-500">${flagOf(c.cc)}${onlyCountry(c) ? '' : ' ' + escapeHtml(c.country)}</span> ` : ''}<span class="font-bold ${c.name ? 'text-slate-900' : 'text-slate-400'}">${escapeHtml(cityName(c))}</span></span>
+          </button>`).join('');
 
         if (!travelMap) return;
         // 장소 팝업을 보고 있는 동안은 핀을 다시 그리지 않는다(팝업이 닫히므로). 닫힐 때 그린다.
@@ -3212,7 +3266,7 @@
         else drawTravelLayers();
         if (fit) {
           if (stops.length) {
-            travelMap.fitBounds(L.latLngBounds(stops.map((s) => [s.place.lat, s.place.lng])), { maxZoom: 14, paddingTopLeft: [30, 40], paddingBottomRight: [160, 30] });
+            travelMap.fitBounds(L.latLngBounds(stops.map((s) => [s.place.lat, s.place.lng])), { maxZoom: 14, paddingTopLeft: [30, 40], paddingBottomRight: [90, 30] });
           } else {
             travelMap.setView([30, 120], 3);
           }
@@ -3225,11 +3279,9 @@
         travelCityLayer.clearLayers();
         travelPlaceLayer.clearLayers();
         travelCities.forEach((c) => {
-          const v = c.latest;
-          const more = c.visits.length > 1 ? ` 외 ${c.visits.length - 1}번` : '';
           const icon = L.divIcon({ className: '', iconSize: [18, 18], iconAnchor: [9, 9], html: `<div class="travel-pin" style="background:${TRAVEL_COLORS[c.status]}"></div>` });
           L.marker([c.lat, c.lng], { icon })
-            .bindTooltip(`<b>${escapeHtml(cityName(c))}</b><br>${v ? fmtRange(v.start, v.end) : ''}${more}`, { permanent: true, interactive: true, direction: 'right', offset: [10, 0], className: 'travel-tip' })
+            .bindTooltip(`<b>${escapeHtml(cityName(c))}</b>`, { permanent: true, interactive: true, direction: 'right', offset: [10, 0], className: 'travel-tip travel-city-tip' })
             .on('click', () => zoomToCity(c))
             .addTo(travelCityLayer);
           c.stops.forEach((s) => {
@@ -3249,6 +3301,7 @@
         const showPlaces = z >= PLACE_ZOOM;
         travelMap.removeLayer(showPlaces ? travelCityLayer : travelPlaceLayer);
         travelMap.addLayer(showPlaces ? travelPlaceLayer : travelCityLayer);
+        travelMapEl.classList.toggle('tm-city-names', z >= CITY_LABEL_ZOOM);
         travelMapEl.classList.toggle('tm-place-names', z >= PLACE_LABEL_ZOOM);
       }
 
@@ -3273,9 +3326,9 @@
               const res = await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=10&accept-language=ko&lat=${c.lat.toFixed(4)}&lon=${c.lng.toFixed(4)}`);
               const data = res.ok ? await res.json() : null;
               const a = (data && data.address) || {};
-              const name = a.city || a.town || a.county || a.state || a.province || (data && data.name) || '';
-              if (!name) throw new Error('no name');
-              cache[c.key] = { name, country: a.country || '', cc: (a.country_code || '').toLowerCase() };
+              const info = cityFromAddress(a);
+              if (!info.name) throw new Error('no name');
+              cache[c.key] = info;
             } catch (err) {
               cache[c.key] = { name: '', country: '', cc: '', failedAt: Date.now() };
             }
@@ -3346,8 +3399,9 @@
         else closeTravelMap();
       });
 
-      // 실패해 둔 도시 이름은 하루 지나면 다시 물어본다
+      // 실패해 둔 도시 이름은 하루 지나면 다시 물어본다. 옛 형식으로 기억해 둔 이름은 버리고 새로 묻는다.
       (() => {
+        try { localStorage.removeItem('trip_planner_city_names'); } catch (err) { /* ignore */ }
         const cache = loadCityCache();
         let changed = false;
         Object.keys(cache).forEach((k) => {
