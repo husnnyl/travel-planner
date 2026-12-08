@@ -43,6 +43,31 @@
         min-height: 540px;
       }
     }
+    /* 휴대폰: 화면을 지도(위)와 경로(아래)로 나눈다. 지도 높이는 경계 손잡이로 1/3 ~ 2/3 */
+    @media (max-width: 767.98px) {
+      #appMain {
+        height: calc(100vh - 57px);
+        height: calc(100dvh - 57px);
+        overflow: hidden;
+      }
+      #mapSection {
+        flex: none;
+        height: var(--map-h, 33.333%);
+        overflow: hidden;
+      }
+      #mapSection.split-animate {
+        transition: height 0.22s ease;
+      }
+      #map {
+        height: 100%;
+      }
+    }
+    #splitHandle {
+      touch-action: none;
+      -webkit-user-select: none;
+      user-select: none;
+      -webkit-touch-callout: none;
+    }
     .map-pick-mode #map,
     .map-pick-mode .leaflet-grab {
       cursor: crosshair !important;
@@ -213,9 +238,9 @@
   </header>
 
   <!-- Main Workspace -->
-  <main class="flex flex-col md:flex-row-reverse md:h-[calc(100vh-57px)]">
+  <main id="appMain" class="flex flex-col md:flex-row-reverse md:h-[calc(100vh-57px)]">
     <!-- Map Section (Top on mobile, Right on desktop) -->
-    <section class="relative w-full md:flex-1 bg-slate-200">
+    <section id="mapSection" class="relative w-full md:flex-1 bg-slate-200">
       <div id="map"></div>
 
       <!-- Map Pick Mode Banner -->
@@ -255,7 +280,14 @@
     </section>
 
     <!-- Itinerary Panel (Bottom on mobile, Left sidebar on desktop) -->
-    <aside class="w-full md:w-[400px] lg:w-[430px] md:h-full bg-white md:border-r border-slate-200 flex flex-col shrink-0">
+    <aside class="flex-1 min-h-0 md:flex-none w-full md:w-[400px] lg:w-[430px] md:h-full bg-white md:border-r border-slate-200 flex flex-col">
+      <!-- 휴대폰: 지도/경로 경계 손잡이 (끌거나 눌러서 지도 1/3 ↔ 2/3) -->
+      <button id="splitHandle" type="button" class="md:hidden relative z-[460] flex-none w-full h-6 flex items-center justify-center bg-white border-t border-slate-200 shadow-[0_-4px_12px_rgba(15,23,42,0.08)] cursor-row-resize" aria-label="지도 크게 보기" title="끌거나 눌러서 지도 크기 바꾸기">
+        <span class="w-10 h-1.5 rounded-full bg-slate-300"></span>
+      </button>
+
+      <!-- 휴대폰에서는 이 안이 통째로 스크롤, 컴퓨터에서는 장소 목록만 스크롤 -->
+      <div id="routeScroll" class="flex-1 min-h-0 flex flex-col overflow-y-auto md:overflow-hidden">
       <!-- Day Tabs Bar -->
       <div class="px-4 pt-3 pb-2.5 border-b border-slate-100 bg-white">
         <div class="flex items-center gap-2 overflow-x-auto hide-scrollbar pb-1" id="dayTabsContainer"></div>
@@ -291,10 +323,11 @@
       </div>
 
       <!-- Places Timeline List -->
-      <div id="placesListContainer" class="flex-1 overflow-y-auto px-4 py-3 space-y-1 bg-slate-50/40 min-h-[260px]"></div>
+      <div id="placesListContainer" class="flex-1 md:overflow-y-auto md:min-h-[260px] px-4 py-3 space-y-1 bg-slate-50/40"></div>
+      </div>
 
       <!-- Bottom Action Footer -->
-      <div class="p-3 bg-white border-t border-slate-200 flex items-center gap-2">
+      <div class="flex-none p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] bg-white border-t border-slate-200 flex items-center gap-2">
         <button id="openAddModalBtn" type="button" class="flex-1 inline-flex items-center justify-center gap-1.5 px-4 py-2.5 bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold rounded-xl shadow-sm transition">
           <i data-lucide="plus" class="w-4 h-4"></i>
           <span>장소 추가</span>
@@ -1560,6 +1593,12 @@
         window.addEventListener('resize', () => {
           if (map) map.invalidateSize();
         });
+        // 지도 칸 크기가 바뀔 때마다(휴대폰 경계 손잡이, 화면 회전 등) 지도에 알려서 빈 회색 칸이 남지 않게
+        if ('ResizeObserver' in window) {
+          new ResizeObserver(() => {
+            if (map) map.invalidateSize();
+          }).observe(document.getElementById('map'));
+        }
       }
 
       function setTileLayer(styleKey) {
@@ -3029,6 +3068,69 @@
           navigator.serviceWorker.getRegistration().then((reg) => reg && reg.update()).catch(() => {});
         });
       }
+
+      // ---- 휴대폰: 지도/경로 경계 손잡이 ----
+      // 끌면 지도 높이가 화면(헤더 아래)의 1/3 ~ 2/3 사이에서 따라오고, 놓으면 가까운 쪽(1/3 또는 2/3)에 붙는다.
+      // 눌러만 보면 반대쪽으로 바뀐다. 마지막 상태는 기기에 기억한다. 컴퓨터 화면에서는 쓰지 않는다.
+      const SPLIT_KEY = 'trip_planner_split';
+      const SPLIT_SMALL = 1 / 3;
+      const SPLIT_LARGE = 2 / 3;
+      const appMain = document.getElementById('appMain');
+      const mapSection = document.getElementById('mapSection');
+      const splitHandle = document.getElementById('splitHandle');
+      let splitFrac = localStorage.getItem(SPLIT_KEY) === 'large' ? SPLIT_LARGE : SPLIT_SMALL;
+      let splitDrag = null;
+      let splitSuppressClick = false;
+
+      function applySplit(frac, animate) {
+        splitFrac = Math.min(SPLIT_LARGE, Math.max(SPLIT_SMALL, frac));
+        mapSection.classList.toggle('split-animate', !!animate);
+        mapSection.style.setProperty('--map-h', (splitFrac * 100).toFixed(3) + '%');
+        splitHandle.setAttribute('aria-label', splitFrac > 0.5 ? '경로 크게 보기' : '지도 크게 보기');
+        // 지도 크기 반영은 initMap 의 ResizeObserver 가 맡는다. 없는 옛 브라우저만 직접 알린다
+        if (map && !('ResizeObserver' in window)) setTimeout(() => map.invalidateSize(), animate ? 260 : 0);
+      }
+
+      function snapSplit(large) {
+        applySplit(large ? SPLIT_LARGE : SPLIT_SMALL, true);
+        localStorage.setItem(SPLIT_KEY, large ? 'large' : 'small');
+      }
+
+      applySplit(splitFrac, false);
+
+      splitHandle.addEventListener('pointerdown', (e) => {
+        if (e.button !== 0) return;
+        e.preventDefault();
+        splitSuppressClick = false;
+        splitDrag = { id: e.pointerId, y0: e.clientY, f0: splitFrac, h: appMain.clientHeight || window.innerHeight, moved: false };
+        try { splitHandle.setPointerCapture(e.pointerId); } catch (err) { /* 캡처가 안 돼도 끌기는 된다 */ }
+      });
+      splitHandle.addEventListener('pointermove', (e) => {
+        const d = splitDrag;
+        if (!d || e.pointerId !== d.id) return;
+        const dy = e.clientY - d.y0;
+        if (!d.moved && Math.abs(dy) < 6) return;
+        d.moved = true;
+        applySplit(d.f0 + dy / d.h, false);
+      });
+      function endSplitDrag(e) {
+        const d = splitDrag;
+        if (!d || e.pointerId !== d.id) return;
+        splitDrag = null;
+        if (!d.moved) return; // 눌러만 본 경우는 click 에서 처리
+        snapSplit(splitFrac >= 0.5);
+        // 끌기 끝에 따라오는 click 한 번만 무시한다 (따라오지 않으면 다음 누름에서 풀린다)
+        splitSuppressClick = e.type === 'pointerup';
+      }
+      splitHandle.addEventListener('pointerup', endSplitDrag);
+      splitHandle.addEventListener('pointercancel', endSplitDrag);
+      splitHandle.addEventListener('click', () => {
+        if (splitSuppressClick) {
+          splitSuppressClick = false;
+          return;
+        }
+        snapSplit(splitFrac < 0.5);
+      });
 
       // Boot
       window.addEventListener('load', () => {
