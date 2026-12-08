@@ -71,10 +71,6 @@
       user-select: none;
       -webkit-touch-callout: none;
     }
-    .map-pick-mode #map,
-    .map-pick-mode .leaflet-grab {
-      cursor: crosshair !important;
-    }
     .pin-marker {
       display: flex;
       align-items: center;
@@ -118,18 +114,6 @@
       display: flex;
       align-items: center;
       justify-content: center;
-      pointer-events: none;
-    }
-    .dist-map-label {
-      background: rgba(255, 255, 255, 0.94);
-      color: #334155;
-      border: 1px solid #cbd5e1;
-      border-radius: 9999px;
-      padding: 2px 7px;
-      font-size: 11px;
-      font-weight: 600;
-      white-space: nowrap;
-      box-shadow: 0 2px 6px rgba(15, 23, 42, 0.12);
       pointer-events: none;
     }
     /* 장소 순서 바꾸기 (손잡이를 끌어서 놓기) */
@@ -241,32 +225,6 @@
     <!-- Map Section (Top on mobile, Right on desktop) -->
     <section id="mapSection" class="relative w-full md:flex-1 bg-slate-200">
       <div id="map"></div>
-
-      <!-- Map Pick Mode Banner -->
-      <div id="pickModeBanner" class="hidden absolute top-3 left-1/2 -translate-x-1/2 z-[500] bg-blue-600 text-white px-4 py-2 rounded-full shadow-lg text-xs sm:text-sm font-medium flex items-center gap-2 whitespace-nowrap">
-        <i data-lucide="crosshair" class="w-4 h-4 shrink-0"></i>
-        <span>지도의 원하는 곳을 클릭해 핀을 찍어주세요</span>
-        <button id="cancelPickBtn" type="button" class="ml-1 px-2 py-0.5 bg-white/20 hover:bg-white/30 rounded-full text-xs">취소</button>
-      </div>
-
-      <!-- Floating Map Controls (Compact Icon-Only) -->
-      <div class="absolute top-3 right-3 z-[450] flex flex-col gap-1.5">
-        <button id="pickOnMapBtn" type="button" title="지도에서 찍기" aria-label="지도에서 찍기" class="w-9 h-9 inline-flex items-center justify-center bg-white hover:bg-blue-50 text-blue-600 border border-slate-200 rounded-xl shadow-md transition">
-          <i data-lucide="map-pin-plus" class="w-4 h-4"></i>
-        </button>
-        <button id="fitBoundsBtn" type="button" title="전체 동선 보기" aria-label="전체 동선 보기" class="w-9 h-9 inline-flex items-center justify-center bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 rounded-xl shadow-md transition">
-          <i data-lucide="maximize-2" class="w-4 h-4"></i>
-        </button>
-        <button id="toggleArrowBtn" type="button" title="화살표 켜짐 (클릭해 전환)" aria-label="화살표 표시 전환" class="w-9 h-9 inline-flex items-center justify-center bg-blue-600 text-white border border-blue-600 rounded-xl shadow-md transition">
-          <i data-lucide="move-right" class="w-4 h-4"></i>
-        </button>
-        <button id="toggleDistBtn" type="button" title="지도 거리 표시" aria-label="지도 거리 표시" class="w-9 h-9 inline-flex items-center justify-center bg-white hover:bg-slate-50 text-slate-600 border border-slate-200 rounded-xl shadow-md transition">
-          <i data-lucide="ruler" class="w-4 h-4"></i>
-        </button>
-        <button id="toggleStyleBtn" type="button" title="지형 지도로 전환" aria-label="지도 스타일 전환" class="w-9 h-9 inline-flex items-center justify-center bg-white hover:bg-slate-50 text-slate-600 border border-slate-200 rounded-xl shadow-md transition">
-          <i data-lucide="layers" class="w-4 h-4"></i>
-        </button>
-      </div>
 
       <!-- Map Category Legend -->
       <div class="hidden sm:flex absolute bottom-5 left-3 z-[450] bg-white/95 backdrop-blur border border-slate-200 rounded-xl px-3 py-1.5 shadow-sm items-center gap-3 text-[11px] text-slate-600">
@@ -629,9 +587,6 @@
       function getDefaultState() {
         return {
           activeTripId: 'trip-taichung',
-          mapStyle: 'street',
-          showArrows: true,
-          showDistOnMap: false,
           trips: [
             {
               id: 'trip-taichung',
@@ -1202,7 +1157,6 @@
       }
 
       let state = loadState();
-      let pickMode = false;
       let editingPlaceId = null;
       let selectedPlaceId = null;
       let pendingConfirmCallback = null;
@@ -1240,13 +1194,6 @@
       const gmapsRouteLink = document.getElementById('gmapsRouteLink');
       const deleteDayBtn = document.getElementById('deleteDayBtn');
       const placesListContainer = document.getElementById('placesListContainer');
-      const pickModeBanner = document.getElementById('pickModeBanner');
-      const pickOnMapBtn = document.getElementById('pickOnMapBtn');
-      const cancelPickBtn = document.getElementById('cancelPickBtn');
-      const fitBoundsBtn = document.getElementById('fitBoundsBtn');
-      const toggleArrowBtn = document.getElementById('toggleArrowBtn');
-      const toggleDistBtn = document.getElementById('toggleDistBtn');
-      const toggleStyleBtn = document.getElementById('toggleStyleBtn');
       const openAddModalBtn = document.getElementById('openAddModalBtn');
 
       // Modals
@@ -1935,17 +1882,8 @@
           zoomControl: true
         });
 
-        setTileLayer(state.mapStyle);
+        setTileLayer('street');
         routeLayerGroup = L.layerGroup().addTo(map);
-
-        map.on('click', (e) => {
-          if (!pickMode) return;
-          setPickMode(false);
-          openAddModal({
-            lat: Number(e.latlng.lat.toFixed(6)),
-            lng: Number(e.latlng.lng.toFixed(6))
-          });
-        });
 
         window.addEventListener('resize', () => {
           if (map) map.invalidateSize();
@@ -1964,20 +1902,6 @@
         }
         const cfg = TILE_LAYERS[styleKey] || TILE_LAYERS.street;
         tileLayer = L.tileLayer(cfg.url, cfg.options).addTo(map);
-      }
-
-      function setPickMode(enabled) {
-        pickMode = enabled;
-        document.body.classList.toggle('map-pick-mode', enabled);
-        pickModeBanner.classList.toggle('hidden', !enabled);
-        if (enabled) {
-          pickOnMapBtn.classList.add('bg-blue-600', 'text-white', 'border-blue-600');
-          pickOnMapBtn.classList.remove('bg-white', 'text-blue-600', 'border-slate-200');
-          showToast('지도에서 핀을 찍을 위치를 클릭하세요.');
-        } else {
-          pickOnMapBtn.classList.remove('bg-blue-600', 'text-white', 'border-blue-600');
-          pickOnMapBtn.classList.add('bg-white', 'text-blue-600', 'border-slate-200');
-        }
       }
 
       function renderMap(shouldFitBounds) {
@@ -2010,7 +1934,8 @@
           const midLat = (p1.lat + p2.lat) / 2;
           const midLng = (p1.lng + p2.lng) / 2;
 
-          if (state.showArrows) {
+          {
+            // 방향 화살표: 항상 표시
             const pt1 = map.latLngToLayerPoint(ll1);
             const pt2 = map.latLngToLayerPoint(ll2);
             const angleDeg = (Math.atan2(pt2.y - pt1.y, pt2.x - pt1.x) * 180) / Math.PI;
@@ -2028,17 +1953,6 @@
             L.marker([midLat, midLng], { icon: arrowIcon, interactive: false, zIndexOffset: 200 }).addTo(routeLayerGroup);
           }
 
-          if (state.showDistOnMap) {
-            const distMeters = haversineMeters(p1.lat, p1.lng, p2.lat, p2.lng);
-            const labelLat = p1.lat + (p2.lat - p1.lat) * 0.35;
-            const labelLng = p1.lng + (p2.lng - p1.lng) * 0.35;
-            const distIcon = L.divIcon({
-              className: '',
-              iconSize: [0, 0],
-              html: `<div class="dist-map-label" style="transform: translate(-50%, -130%);">${formatDistance(distMeters)}</div>`
-            });
-            L.marker([labelLat, labelLng], { icon: distIcon, interactive: false, zIndexOffset: 150 }).addTo(routeLayerGroup);
-          }
         }
 
         // Draw numbered category markers for main route
@@ -2246,7 +2160,6 @@
       const tripListOpen = () => !tripListView.classList.contains('hidden');
 
       function showTripList() {
-        if (pickMode) setPickMode(false);
         moreMenu.classList.add('hidden');
         renderTripList();
         tripListView.classList.remove('hidden');
@@ -2388,38 +2301,6 @@
         deleteDayBtn.classList.toggle('opacity-30', dayCount <= 1);
       }
 
-      function renderMapControlStates() {
-        if (state.showArrows) {
-          toggleArrowBtn.className = 'w-9 h-9 inline-flex items-center justify-center bg-blue-600 text-white border border-blue-600 rounded-xl shadow-md transition';
-          toggleArrowBtn.title = '화살표 켜짐 (클릭해 끄기)';
-          toggleArrowBtn.innerHTML = '<i data-lucide="move-right" class="w-4 h-4"></i>';
-        } else {
-          toggleArrowBtn.className = 'w-9 h-9 inline-flex items-center justify-center bg-white hover:bg-slate-50 text-slate-500 border border-slate-200 rounded-xl shadow-md transition';
-          toggleArrowBtn.title = '화살표 꺼짐 (클릭해 켜기)';
-          toggleArrowBtn.innerHTML = '<i data-lucide="minus" class="w-4 h-4"></i>';
-        }
-
-        if (state.showDistOnMap) {
-          toggleDistBtn.className = 'w-9 h-9 inline-flex items-center justify-center bg-blue-600 text-white border border-blue-600 rounded-xl shadow-md transition';
-          toggleDistBtn.title = '지도 거리 표시 켜짐 (클릭해 끄기)';
-          toggleDistBtn.innerHTML = '<i data-lucide="ruler" class="w-4 h-4"></i>';
-        } else {
-          toggleDistBtn.className = 'w-9 h-9 inline-flex items-center justify-center bg-white hover:bg-slate-50 text-slate-600 border border-slate-200 rounded-xl shadow-md transition';
-          toggleDistBtn.title = '지도 거리 표시';
-          toggleDistBtn.innerHTML = '<i data-lucide="ruler" class="w-4 h-4"></i>';
-        }
-
-        if (state.mapStyle === 'street') {
-          toggleStyleBtn.className = 'w-9 h-9 inline-flex items-center justify-center bg-white hover:bg-slate-50 text-slate-600 border border-slate-200 rounded-xl shadow-md transition';
-          toggleStyleBtn.title = '지형 지도로 전환';
-          toggleStyleBtn.innerHTML = '<i data-lucide="layers" class="w-4 h-4"></i>';
-        } else {
-          toggleStyleBtn.className = 'w-9 h-9 inline-flex items-center justify-center bg-blue-600 text-white border border-blue-600 rounded-xl shadow-md transition';
-          toggleStyleBtn.title = '한글 일반 지도로 전환';
-          toggleStyleBtn.innerHTML = '<i data-lucide="map" class="w-4 h-4"></i>';
-        }
-      }
-
       function renderPlacesList() {
         const day = getActiveDay();
         const places = day ? day.places : [];
@@ -2432,7 +2313,7 @@
                 <i data-lucide="map-pin-plus" class="w-6 h-6"></i>
               </div>
               <p class="text-sm font-semibold text-slate-800">아직 등록된 장소가 없어요</p>
-              <p class="text-xs text-slate-500 mt-1 leading-relaxed">오른쪽 아래 <strong>+</strong> 버튼으로 검색하거나,<br/>지도 오른쪽 위 <strong>핀 버튼</strong>을 눌러 지도에 바로 핀을 꽂아보세요.</p>
+              <p class="text-xs text-slate-500 mt-1 leading-relaxed">오른쪽 아래 <strong>+</strong> 버튼을 눌러<br/>장소를 검색해 추가해 보세요.</p>
             </div>
           `;
           if (window.lucide) lucide.createIcons();
@@ -3048,7 +2929,6 @@
         renderTripInfo();
         renderSyncStatus();
         renderDayTabs();
-        renderMapControlStates();
         renderPlacesList();
         renderMap(shouldFitBounds);
         if (window.lucide) lucide.createIcons();
@@ -3189,35 +3069,6 @@
         state.trips.push(newTrip);
         openTrip(newTrip.id);
         showToast('새 여행 일정이 추가되었습니다.');
-      });
-
-      pickOnMapBtn.addEventListener('click', () => setPickMode(!pickMode));
-      cancelPickBtn.addEventListener('click', () => setPickMode(false));
-
-      fitBoundsBtn.addEventListener('click', () => renderMap(true));
-
-      toggleArrowBtn.addEventListener('click', () => {
-        state.showArrows = !state.showArrows;
-        saveState();
-        renderMapControlStates();
-        renderMap(false);
-        if (window.lucide) lucide.createIcons();
-      });
-
-      toggleDistBtn.addEventListener('click', () => {
-        state.showDistOnMap = !state.showDistOnMap;
-        saveState();
-        renderMapControlStates();
-        renderMap(false);
-        if (window.lucide) lucide.createIcons();
-      });
-
-      toggleStyleBtn.addEventListener('click', () => {
-        state.mapStyle = state.mapStyle === 'street' ? 'topo' : 'street';
-        saveState();
-        setTileLayer(state.mapStyle);
-        renderMapControlStates();
-        if (window.lucide) lucide.createIcons();
       });
 
       openAddModalBtn.addEventListener('click', () => openAddModal(null));
@@ -3402,7 +3253,6 @@
             state = SheetSync.normalizeState(getDefaultState());
             selectedPlaceId = null;
             saveState();
-            setTileLayer(state.mapStyle);
             renderAll(true);
             showToast('기본 일정으로 초기화되었습니다.');
           }
