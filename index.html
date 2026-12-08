@@ -583,7 +583,11 @@
       <button id="tripListBackBtn" type="button" class="shrink-0 w-10 h-10 inline-flex items-center justify-center text-slate-700 hover:bg-slate-100 rounded-xl transition" title="보던 여행으로 돌아가기" aria-label="보던 여행으로 돌아가기">
         <i data-lucide="chevron-left" class="w-6 h-6"></i>
       </button>
+      <span class="shrink-0 w-10"></span>
       <h2 class="flex-1 text-center text-base font-bold text-slate-900">내 여행</h2>
+      <button id="travelMapBtn" type="button" class="shrink-0 w-10 h-10 inline-flex items-center justify-center text-slate-600 hover:text-blue-600 hover:bg-blue-50 rounded-xl transition" title="내 여행기록 지도로 보기" aria-label="내 여행기록 지도로 보기">
+        <i data-lucide="map" class="w-5 h-5"></i>
+      </button>
       <button id="newTripBtn" type="button" class="shrink-0 w-10 h-10 inline-flex items-center justify-center text-blue-600 hover:bg-blue-50 rounded-xl transition" title="새 여행 추가" aria-label="새 여행 추가">
         <i data-lucide="plus" class="w-5 h-5"></i>
       </button>
@@ -2220,17 +2224,8 @@
         const section = (title, list) => list.length
           ? `<h3 class="mt-6 mb-1.5 px-2 text-[15px] font-bold text-slate-900">${title}</h3><div class="space-y-0.5">${list.map(row).join('')}</div>`
           : '';
-        const mapCard = `
-          <button type="button" data-travel-map class="mt-4 w-full flex items-center gap-3 px-3.5 py-3 rounded-2xl bg-gradient-to-r from-blue-50 to-sky-50 border border-blue-100 hover:border-blue-200 text-left transition">
-            <span class="shrink-0 w-10 h-10 rounded-xl bg-white text-blue-600 shadow-sm flex items-center justify-center"><i data-lucide="map" class="w-5 h-5"></i></span>
-            <span class="min-w-0 flex-1">
-              <span class="block text-sm font-bold text-slate-900">내 여행기록 지도로 보기</span>
-              <span class="block text-xs text-slate-500">다녀온 도시와 방문 기간을 지도에서</span>
-            </span>
-            <i data-lucide="chevron-right" class="w-5 h-5 text-slate-400 shrink-0"></i>
-          </button>`;
         tripListBody.innerHTML = state.trips.length
-          ? mapCard + section('다가오는 여행', upcoming) + section('지난 여행', past) + section('날짜 미정', undated)
+          ? section('다가오는 여행', upcoming) + section('지난 여행', past) + section('날짜 미정', undated)
           : '<p class="mt-16 text-center text-sm text-slate-500">아직 여행이 없어요. 오른쪽 위 + 로 새 여행을 만들어 보세요.</p>';
       }
 
@@ -3036,10 +3031,6 @@
         if (getActiveTrip()) openTrip(state.activeTripId);
       });
       tripListBody.addEventListener('click', (e) => {
-        if (e.target.closest('[data-travel-map]')) {
-          openTravelMap();
-          return;
-        }
         const imageBtn = e.target.closest('[data-image-trip]');
         if (imageBtn) {
           openTripImageModal(imageBtn.dataset.imageTrip);
@@ -3275,6 +3266,7 @@
         travelMap.flyTo([c.lat, c.lng], Math.max(travelMap.getZoom(), 8), { duration: 0.6 });
         if (travelMarkers[i]) setTimeout(() => travelMarkers[i].openPopup(), 650);
       });
+      document.getElementById('travelMapBtn').addEventListener('click', openTravelMap);
       document.getElementById('travelMapBackBtn').addEventListener('click', () => {
         if (history.state && history.state.tp === 'map') history.back();
         else closeTravelMap();
@@ -4038,14 +4030,11 @@
       window.addEventListener('load', () => {
         initMap();
         renderAll(true);
-        // 앱을 열면 마지막에 보던 여행. 뒤로가기(헤더 ‹ 또는 휴대폰 뒤로가기)는 내 여행 목록.
+        // 앱을 열면 내 여행 목록부터. 여행을 보다가 새로고침한 경우만 그 여행을 그대로 보여 준다.
         const nav = history.state && history.state.tp;
-        if (nav === 'list' || !state.trips.length) {
+        if (nav !== 'trip' || !state.trips.length) {
           history.replaceState({ tp: 'list' }, '');
           showTripList();
-        } else if (nav !== 'trip') {
-          history.replaceState({ tp: 'list' }, '');
-          history.pushState({ tp: 'trip' }, '');
         }
         setTimeout(() => {
           if (map) {
