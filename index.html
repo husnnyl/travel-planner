@@ -636,13 +636,32 @@
   </div>
 
   <!-- 내 여행기록 지도: 다녀온 도시를 핀으로 -->
+  <!-- 내 여행기록 지도에 도시 직접 추가 (지도에만, 여행 일정에는 들어가지 않음) -->
+  <div id="cityAddModal" class="hidden fixed inset-0 z-[1000] bg-slate-900/50 flex items-start sm:items-center justify-center p-4 pt-16 sm:pt-4">
+    <div class="bg-white rounded-2xl shadow-2xl w-full max-w-sm border border-slate-200 p-5 space-y-3">
+      <div class="flex items-center justify-between gap-2">
+        <h3 class="text-base font-bold text-slate-900">도시 추가</h3>
+        <button id="cityAddCloseBtn" type="button" class="w-8 h-8 inline-flex items-center justify-center text-slate-500 hover:bg-slate-100 rounded-lg" aria-label="닫기"><i data-lucide="x" class="w-4 h-4"></i></button>
+      </div>
+      <p class="text-xs text-slate-500">지도와 목록에만 들어가요. 여행 일정에는 추가되지 않아요.</p>
+      <form id="cityAddForm" class="flex gap-2">
+        <input id="cityAddInput" type="search" enterkeyhint="search" autocomplete="off" placeholder="도시 이름 (예: 로스앤젤레스, 다낭)" class="min-w-0 flex-1 px-3 py-2 text-sm border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500">
+        <button type="submit" class="shrink-0 px-3.5 py-2 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-xl">검색</button>
+      </form>
+      <p id="cityAddStatus" class="hidden text-xs text-slate-500"></p>
+      <div id="cityAddResults" class="max-h-72 overflow-y-auto -mx-2"></div>
+    </div>
+  </div>
+
   <div id="travelMapView" class="hidden fixed inset-0 z-[950] bg-white flex-col">
     <div class="flex-none h-14 px-1 flex items-center gap-1 border-b border-slate-100">
       <button id="travelMapBackBtn" type="button" class="shrink-0 w-10 h-10 inline-flex items-center justify-center text-slate-700 hover:bg-slate-100 rounded-xl transition" title="내 여행 목록으로" aria-label="내 여행 목록으로">
         <i data-lucide="chevron-left" class="w-6 h-6"></i>
       </button>
       <h2 class="flex-1 text-center text-base font-bold text-slate-900">내 여행기록</h2>
-      <span class="shrink-0 w-10"></span>
+      <button id="travelAddCityBtn" type="button" class="shrink-0 w-10 h-10 inline-flex items-center justify-center text-slate-700 hover:bg-slate-100 rounded-xl transition" title="도시 추가" aria-label="도시 추가">
+        <i data-lucide="plus" class="w-5 h-5"></i>
+      </button>
     </div>
     <div class="flex-1 min-h-0 flex flex-col md:flex-row-reverse">
       <div id="travelMap" class="relative z-0 flex-1 min-h-0 bg-slate-100"></div>
@@ -1532,6 +1551,9 @@
         const beforeJson = currentRowsJson();
         const prevTripId = state.activeTripId;
         state.trips = trips;
+        // '지도' 탭: 있으면 그 내용으로 (탭을 모르는 옛 스크립트면 이 기기 것을 그대로 둔다)
+        const remoteMap = SheetSync.mapFromRows(res.data || {});
+        if (remoteMap) state.mapEdits = remoteMap.hidden.length || remoteMap.added.length ? remoteMap : null;
         if (!trips.some((t) => t.id === prevTripId)) state.activeTripId = trips[0].id;
         sync.syncedRows = currentRowsJson();
         sync.lastSyncAt = Date.now();
@@ -1542,6 +1564,7 @@
         if (beforeJson !== sync.syncedRows) {
           selectedPlaceId = null;
           if (map) renderAll(prevTripId !== state.activeTripId);
+          if (travelMapOpen()) renderTravelMap(false);
           if (!options.silent) showToast('구글 시트 내용을 불러왔어요.');
         }
       }
@@ -3090,6 +3113,8 @@
       // 도시: 8km 안쪽 장소끼리 묶고, 묶음 가운데 좌표로 오픈스트리트맵(Nominatim)에 도시 이름을 한글로 물어
       // 이름이 같은 묶음(넓은 도시)은 한 도시로 합친다. 이름은 이 기기에 기억해 둔다.
       // 공항은 도시를 따로 만들지 않는다: 같은 여행의 다른 장소 가까이면 그 도시에 넣고, 아니면 환승만 한 곳이라 뺀다.
+      // 목록에서 지운 도시(그 도시의 장소 핀까지)와 직접 추가한 도시는 state.mapEdits 에 따로 둔다 → 시트 '지도' 탭.
+      // 여행 일정 → 지도로만 이어지고, 지도에서 고친 것은 여행 일정을 바꾸지 않는다.
       const travelMapView = document.getElementById('travelMapView');
       const travelMapEl = document.getElementById('travelMap');
       const travelMapList = document.getElementById('travelMapList');
@@ -3109,6 +3134,7 @@
       let travelPopupOpen = false;
       let travelMapStale = false;
       let cityLookupRunning = false;
+      let travelHiddenOpen = false;
 
       const travelMapOpen = () => !travelMapView.classList.contains('hidden');
 
@@ -3124,6 +3150,17 @@
       // 공항: '공항·교통' 분류이면서 이름에 공항이 들어간 곳 (공항 호텔은 숙소 분류라 해당 없음)
       const AIRPORT_RE = /공항|airport|aeropuerto|aéroport|aeroporto|flughafen|havaliman|空港|機場|机场/i;
       const isAirport = (p) => p.category === 'transport' && AIRPORT_RE.test(p.name || '');
+      const mapCityKey = (c) => `${(c.cc || '').toLowerCase()}|${c.name}`;
+      const isHiddenCity = (c, edits) => !!c.name && edits.hidden.some((h) => h.name === c.name && (!h.cc || h.cc === c.cc));
+      const ensureMapEdits = () => {
+        if (!state.mapEdits) state.mapEdits = { hidden: [], added: [] };
+        return state.mapEdits;
+      };
+      // 받침 있으면 '을', 없으면 '를'
+      const eulReul = (w) => {
+        const ch = String(w || '').charCodeAt(String(w || '').length - 1);
+        return ch >= 0xac00 && ch <= 0xd7a3 && (ch - 0xac00) % 28 ? '을' : '를';
+      };
       // 한 도시가 여러 이름으로 나오는 곳을 묶는다 (기억해 둔 이름에도 적용)
       function aliasCity(info) {
         if (info && info.cc === 'gb' && /런던|웨스트민스터/.test(info.name || '')) return { ...info, name: '런던', kind: 'city' }; // 그레이터런던·시티오브웨스트민스터
@@ -3270,6 +3307,10 @@
           if (best) best.stops.push(a);
         });
 
+        // 2-3) 목록에서 지운 도시는 그 도시에 속한 장소 핀까지 모두 뺀다 (여행 일정은 그대로)
+        const edits = state.mapEdits || { hidden: [], added: [] };
+        for (let i = cities.length - 1; i >= 0; i--) if (isHiddenCity(cities[i], edits)) cities.splice(i, 1);
+
         // 3) 도시마다 여행별 방문 기간. 한 도시에만 머문 여행은 여행 전체 기간으로
         const citiesPerTrip = {};
         cities.forEach((c) => new Set(c.stops.map((s) => s.trip.id)).forEach((id) => { citiesPerTrip[id] = (citiesPerTrip[id] || 0) + 1; }));
@@ -3303,7 +3344,18 @@
             s.city = c;
           });
         });
-        // 최근에 간(갈) 곳이 위로, 날짜 없는 곳은 맨 아래
+        // 4) 지도에서 직접 추가한 도시 (다녀온 곳으로 표시). 같은 도시가 여행에 이미 있으면 하나만
+        edits.added.forEach((a) => {
+          if (!Number.isFinite(a.lat) || !Number.isFinite(a.lng)) return;
+          if (cities.some((c) => c.name && mapCityKey(c) === mapCityKey(a))) return;
+          cities.push({
+            key: 'added:' + mapCityKey(a), manual: a, lat: a.lat, lng: a.lng,
+            name: a.name, failed: false, country: a.country, cc: a.cc, kind: 'city',
+            stops: [], visits: [], status: 'past', latest: null
+          });
+        });
+
+        // 최근에 간(갈) 곳이 위로, 날짜 없는 곳(직접 추가한 도시 포함)은 맨 아래
         cities.sort((a, b) => ((b.latest && b.latest.start) || 0) - ((a.latest && a.latest.start) || 0));
         return cities;
       }
@@ -3330,25 +3382,40 @@
         const stops = travelCities.flatMap((c) => c.stops);
         const countries = new Set(travelCities.map((c) => c.cc).filter(Boolean));
         const tripCount = new Set(stops.map((s) => s.trip.id)).size;
-        travelMapSummary.textContent = stops.length
+        travelMapSummary.textContent = travelCities.length
           ? [countries.size ? `나라 ${countries.size}곳` : '', `도시 ${travelCities.length}곳`, `장소 ${stops.length}곳`, `여행 ${tripCount}번`].filter(Boolean).join(' · ')
             + (travelCities.some((c) => !c.name && !c.failed) ? ' · 도시 이름 찾는 중…' : '')
-          : '아직 지도에 표시할 장소가 없어요. 여행에 장소를 추가해 보세요.';
+          : '아직 지도에 표시할 곳이 없어요. 여행에 장소를 넣거나 위의 + 로 도시를 추가해 보세요.';
 
-        // 아래 목록: 나라 + 도시
+        // 아래 목록: 나라 + 도시, 오른쪽에 지우기. 맨 아래에 지운 도시(되살리기)
+        const countryLabel = (c) => (c.country ? `<span class="font-medium text-slate-500">${flagOf(c.cc)}${onlyCountry(c) ? '' : ' ' + escapeHtml(c.country)}</span> ` : '');
+        const hidden = (state.mapEdits && state.mapEdits.hidden) || [];
         travelMapList.innerHTML = travelCities.map((c, i) => `
-          <button type="button" data-city="${i}" class="w-full flex items-center gap-3 px-2 py-2.5 rounded-xl hover:bg-slate-50 text-left transition">
-            <span class="w-3 h-3 shrink-0 rounded-full" style="background:${TRAVEL_COLORS[c.status]}"></span>
-            <span class="min-w-0 flex-1 truncate text-sm">${c.country ? `<span class="font-medium text-slate-500">${flagOf(c.cc)}${onlyCountry(c) ? '' : ' ' + escapeHtml(c.country)}</span> ` : ''}<span class="font-bold ${c.name ? 'text-slate-900' : 'text-slate-400'}">${escapeHtml(cityName(c))}</span></span>
-          </button>`).join('');
+          <div class="flex items-center">
+            <button type="button" data-city="${i}" class="min-w-0 flex-1 flex items-center gap-3 px-2 py-2.5 rounded-xl hover:bg-slate-50 text-left transition">
+              <span class="w-3 h-3 shrink-0 rounded-full" style="background:${TRAVEL_COLORS[c.status]}"></span>
+              <span class="min-w-0 flex-1 truncate text-sm">${countryLabel(c)}<span class="font-bold ${c.name ? 'text-slate-900' : 'text-slate-400'}">${escapeHtml(cityName(c))}</span>${c.manual ? ' <span class="text-[11px] font-medium text-slate-400">직접 추가</span>' : ''}</span>
+            </button>
+            ${c.name ? `<button type="button" data-del-city="${i}" class="shrink-0 w-9 h-9 inline-flex items-center justify-center text-slate-300 hover:text-red-600 hover:bg-red-50 rounded-lg transition" title="지도에서 지우기" aria-label="${escapeHtml(c.name)} 지도에서 지우기"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/><line x1="10" x2="10" y1="11" y2="17"/><line x1="14" x2="14" y1="11" y2="17"/></svg></button>` : '<span class="shrink-0 w-9"></span>'}
+          </div>`).join('')
+          + (hidden.length ? `
+          <div class="mt-2 pt-1 border-t border-slate-100">
+            <button type="button" data-toggle-hidden class="w-full px-2 py-2.5 text-left text-xs font-semibold text-slate-500 hover:text-slate-700">지운 도시 ${hidden.length}곳 ${travelHiddenOpen ? '접기' : '보기'}</button>
+            ${travelHiddenOpen ? hidden.map((h, j) => `
+            <div class="flex items-center gap-3 pl-2">
+              <span class="min-w-0 flex-1 truncate text-sm text-slate-400">${h.country ? `${flagOf(h.cc)}${h.name === h.country ? '' : ' ' + escapeHtml(h.country)} ` : ''}<span class="font-semibold">${escapeHtml(h.name)}</span></span>
+              <button type="button" data-restore-city="${j}" class="shrink-0 px-2.5 py-2 text-xs font-semibold text-blue-600 hover:bg-blue-50 rounded-lg">되살리기</button>
+            </div>`).join('') : ''}
+          </div>` : '');
 
         if (!travelMap) return;
         // 장소 팝업을 보고 있는 동안은 핀을 다시 그리지 않는다(팝업이 닫히므로). 닫힐 때 그린다.
         if (travelPopupOpen) travelMapStale = true;
         else drawTravelLayers();
         if (fit) {
-          if (stops.length) {
-            travelMap.fitBounds(L.latLngBounds(stops.map((s) => [s.place.lat, s.place.lng])), { maxZoom: 14, paddingTopLeft: [30, 40], paddingBottomRight: [90, 30] });
+          const pts = stops.map((s) => [s.place.lat, s.place.lng]).concat(travelCities.filter((c) => c.manual).map((c) => [c.lat, c.lng]));
+          if (pts.length) {
+            travelMap.fitBounds(L.latLngBounds(pts), { maxZoom: 14, paddingTopLeft: [30, 40], paddingBottomRight: [90, 30] });
           } else {
             travelMap.setView([30, 120], 3);
           }
@@ -3362,10 +3429,13 @@
         travelPlaceLayer.clearLayers();
         travelCities.forEach((c) => {
           const icon = L.divIcon({ className: '', iconSize: [18, 18], iconAnchor: [9, 9], html: `<div class="travel-pin" style="background:${TRAVEL_COLORS[c.status]}"></div>` });
-          L.marker([c.lat, c.lng], { icon })
-            .bindTooltip(`<b>${escapeHtml(cityName(c))}</b>`, { permanent: true, interactive: true, direction: 'right', offset: [10, 0], className: 'travel-tip travel-city-tip' })
-            .on('click', () => zoomToCity(c))
-            .addTo(travelCityLayer);
+          // 직접 추가한 도시는 장소 점이 없으니 확대했을 때(장소 층)도 도시 핀을 보여 준다
+          (c.manual ? [travelCityLayer, travelPlaceLayer] : [travelCityLayer]).forEach((layer) => {
+            L.marker([c.lat, c.lng], { icon })
+              .bindTooltip(`<b>${escapeHtml(cityName(c))}</b>`, { permanent: true, interactive: true, direction: 'right', offset: [10, 0], className: 'travel-tip travel-city-tip' })
+              .on('click', () => zoomToCity(c))
+              .addTo(layer);
+          });
           c.stops.forEach((s) => {
             L.circleMarker([s.place.lat, s.place.lng], { radius: 6, color: '#fff', weight: 2, fillColor: TRAVEL_COLORS[s.status], fillOpacity: 1 })
               .bindTooltip(escapeHtml(s.place.name || ''), { permanent: true, direction: 'right', offset: [8, 0], className: 'travel-tip travel-place-tip' })
@@ -3390,6 +3460,10 @@
       // 도시 핀·목록을 누르면 그 도시의 장소들이 보이게 확대
       function zoomToCity(c) {
         if (!travelMap) return;
+        if (!c.stops.length) {
+          travelMap.flyTo([c.lat, c.lng], 11, { duration: 0.6 });
+          return;
+        }
         const b = L.latLngBounds(c.stops.map((s) => [s.place.lat, s.place.lng]));
         const z = Math.min(15, Math.max(PLACE_ZOOM, travelMap.getBoundsZoom(b.pad(0.15))));
         travelMap.flyTo(b.getCenter(), z, { duration: 0.6 });
@@ -3400,6 +3474,29 @@
         if (cityLookupRunning) return;
         cityLookupRunning = true;
         try {
+          // 시트 '지도' 탭에 좌표 없이 적어 둔 추가 도시는 이름으로 위치를 찾는다
+          const noCoords = ((state.mapEdits && state.mapEdits.added) || []).filter((a) => !Number.isFinite(a.lat) || !Number.isFinite(a.lng));
+          for (const a of noCoords) {
+            if (!navigator.onLine) break;
+            let found;
+            try {
+              const res = await fetch(`https://nominatim.openstreetmap.org/search?format=jsonv2&addressdetails=1&accept-language=ko,en&limit=1&featureType=settlement&q=${encodeURIComponent([a.name, a.country].filter(Boolean).join(', '))}`);
+              if (!res.ok) throw new Error('HTTP ' + res.status);
+              found = (await res.json())[0];
+            } catch (err) {
+              break;
+            }
+            if (found) {
+              a.lat = parseFloat(found.lat);
+              a.lng = parseFloat(found.lon);
+              const ad = found.address || {};
+              if (!a.cc) a.cc = (ad.country_code || '').toLowerCase();
+              if (!a.country) a.country = ad.country || '';
+              saveState();
+              if (travelMapOpen()) renderTravelMap(false);
+            }
+            await new Promise((r) => setTimeout(r, 1100));
+          }
           for (;;) {
             const c = buildTravelCities().find((x) => !x.name && !x.failed);
             if (!c || !navigator.onLine) break;
@@ -3480,12 +3577,181 @@
         travelMapView.classList.add('hidden');
         travelMapView.classList.remove('flex');
         if (travelMap) travelMap.closePopup();
+        closeCityAdd();
       }
 
       travelMapList.addEventListener('click', (e) => {
+        const del = e.target.closest('[data-del-city]');
+        if (del) {
+          const c = travelCities[Number(del.dataset.delCity)];
+          if (c) deleteMapCity(c);
+          return;
+        }
+        const restore = e.target.closest('[data-restore-city]');
+        if (restore) {
+          restoreMapCity(Number(restore.dataset.restoreCity));
+          return;
+        }
+        if (e.target.closest('[data-toggle-hidden]')) {
+          travelHiddenOpen = !travelHiddenOpen;
+          renderTravelMap(false);
+          return;
+        }
         const btn = e.target.closest('[data-city]');
         const c = btn && travelCities[Number(btn.dataset.city)];
         if (c) zoomToCity(c);
+      });
+
+      // 목록에서 도시 지우기: 여행에서 온 도시는 그 도시의 장소 핀까지 지도에서 빼고(일정은 그대로),
+      // 직접 추가한 도시는 목록에서 없앤다
+      function deleteMapCity(c) {
+        const name = c.name;
+        const message = c.manual
+          ? '직접 추가한 도시예요. 지도와 목록에서 없어집니다.'
+          : `이 도시의 장소 핀 ${c.stops.length}곳도 함께 지도에서 사라져요. 여행 일정은 그대로이고, 목록 맨 아래 '지운 도시'에서 되살릴 수 있어요.`;
+        openConfirmModal(`${name}${eulReul(name)} 지도에서 지울까요?`, message, () => {
+          const edits = ensureMapEdits();
+          if (c.manual) {
+            edits.added = edits.added.filter((a) => mapCityKey(a) !== mapCityKey(c.manual));
+          } else if (!isHiddenCity(c, edits)) {
+            edits.hidden.push({ name: c.name, country: c.country, cc: c.cc });
+          }
+          saveState();
+          if (travelMap) travelMap.closePopup();
+          renderTravelMap(false);
+          showToast(`${name}${eulReul(name)} 지도에서 지웠어요.`);
+        }, { okText: '지우기' });
+      }
+
+      function restoreMapCity(j) {
+        const edits = state.mapEdits;
+        const h = edits && edits.hidden[j];
+        if (!h) return;
+        edits.hidden.splice(j, 1);
+        if (!edits.hidden.length) travelHiddenOpen = false;
+        saveState();
+        renderTravelMap(false);
+        showToast(`${h.name}${eulReul(h.name)} 되살렸어요.`);
+        const c = travelCities.find((x) => x.name === h.name && (!h.cc || x.cc === h.cc));
+        if (c) zoomToCity(c);
+      }
+
+      // ---- 도시 직접 추가 (지도에만) ----
+      const cityAddModal = document.getElementById('cityAddModal');
+      const cityAddForm = document.getElementById('cityAddForm');
+      const cityAddInput = document.getElementById('cityAddInput');
+      const cityAddStatus = document.getElementById('cityAddStatus');
+      const cityAddResults = document.getElementById('cityAddResults');
+      let cityAddFound = [];
+      let citySearchSeq = 0;
+
+      function setCityAddStatus(msg, isError) {
+        cityAddStatus.textContent = msg || '';
+        cityAddStatus.classList.toggle('hidden', !msg);
+        cityAddStatus.classList.toggle('text-red-600', !!isError);
+        cityAddStatus.classList.toggle('text-slate-500', !isError);
+      }
+      function openCityAdd() {
+        citySearchSeq += 1;
+        cityAddInput.value = '';
+        cityAddResults.innerHTML = '';
+        cityAddFound = [];
+        setCityAddStatus('');
+        cityAddModal.classList.remove('hidden');
+        if (window.lucide) lucide.createIcons();
+        setTimeout(() => cityAddInput.focus(), 50);
+      }
+      function closeCityAdd() {
+        citySearchSeq += 1;
+        cityAddModal.classList.add('hidden');
+      }
+
+      // 검색 결과 → 목록에 쓸 도시 이름 (여행에서 찾은 이름과 같은 규칙으로 다듬는다)
+      function cityFromSearch(r) {
+        const a = r.address || {};
+        const cc = (a.country_code || '').toLowerCase();
+        let name = String(r.name || '').replace(/(특별시|광역시|특별자치시|특별자치도)$/, '');
+        if (cc === 'ae') name = name.replace(/\s*토후국$/, '');
+        const info = aliasCity({ name, country: a.country || '', cc, kind: 'city' });
+        const region = a.state || a.province || '';
+        return { name: info.name, country: info.country, cc, lat: parseFloat(r.lat), lng: parseFloat(r.lon), region: region === info.name ? '' : region };
+      }
+
+      cityAddForm.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const q = cityAddInput.value.trim();
+        if (!q) return;
+        const seq = ++citySearchSeq;
+        setCityAddStatus('찾는 중…');
+        cityAddResults.innerHTML = '';
+        try {
+          const res = await fetch(`https://nominatim.openstreetmap.org/search?format=jsonv2&addressdetails=1&accept-language=ko,en&limit=8&featureType=settlement&q=${encodeURIComponent(q)}`);
+          if (!res.ok) throw new Error('HTTP ' + res.status);
+          const list = await res.json();
+          if (seq !== citySearchSeq) return;
+          const seen = new Set();
+          cityAddFound = (Array.isArray(list) ? list : []).map(cityFromSearch).filter((c) => {
+            if (!c.name || !Number.isFinite(c.lat) || !Number.isFinite(c.lng) || seen.has(mapCityKey(c))) return false;
+            seen.add(mapCityKey(c));
+            return true;
+          });
+          if (!cityAddFound.length) {
+            setCityAddStatus('찾는 도시가 없어요. 다른 이름(영어 이름 등)으로 찾아 보세요.');
+            return;
+          }
+          setCityAddStatus('');
+          cityAddResults.innerHTML = cityAddFound.map((c, i) => `
+            <button type="button" data-pick-city="${i}" class="w-full flex items-center gap-3 px-2 py-2.5 rounded-xl hover:bg-slate-50 text-left transition">
+              <span class="shrink-0 text-lg leading-none">${flagOf(c.cc) || '📍'}</span>
+              <span class="min-w-0 flex-1">
+                <span class="block truncate text-sm font-bold text-slate-900">${escapeHtml(c.name)}</span>
+                <span class="block truncate text-xs text-slate-500">${escapeHtml([c.region, c.country].filter(Boolean).join(' · '))}</span>
+              </span>
+              <span class="shrink-0 text-xs font-semibold text-blue-600">추가</span>
+            </button>`).join('');
+        } catch (err) {
+          if (seq !== citySearchSeq) return;
+          setCityAddStatus(navigator.onLine === false ? '오프라인이에요. 인터넷에 연결되면 다시 찾아 주세요.' : '검색하지 못했어요. 잠시 뒤 다시 해 주세요.', true);
+        }
+      });
+
+      cityAddResults.addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-pick-city]');
+        const c = btn && cityAddFound[Number(btn.dataset.pickCity)];
+        if (c) addMapCity(c);
+      });
+
+      function addMapCity(c) {
+        const edits = ensureMapEdits();
+        closeCityAdd();
+        // 예전에 지운 도시면 되살린다
+        const h = edits.hidden.findIndex((x) => x.name === c.name && (!x.cc || x.cc === c.cc));
+        if (h !== -1) {
+          restoreMapCity(h);
+          return;
+        }
+        // 이미 목록에 있는 도시(같은 이름이거나 10km 안)면 그 도시로
+        const same = travelCities.find((x) => x.name && (mapCityKey(x) === mapCityKey(c) || (x.cc === c.cc && haversineMeters(x.lat, x.lng, c.lat, c.lng) < 10000)));
+        if (same) {
+          showToast(`${same.name}${eulReul(same.name) === '을' ? '은' : '는'} 이미 목록에 있어요.`);
+          zoomToCity(same);
+          return;
+        }
+        edits.added.push({ name: c.name, country: c.country, cc: c.cc, lat: c.lat, lng: c.lng });
+        saveState();
+        renderTravelMap(false);
+        showToast(`${c.name}${eulReul(c.name)} 지도에 추가했어요.`);
+        const added = travelCities.find((x) => x.manual && mapCityKey(x) === mapCityKey(c));
+        if (added) zoomToCity(added);
+      }
+
+      document.getElementById('travelAddCityBtn').addEventListener('click', openCityAdd);
+      document.getElementById('cityAddCloseBtn').addEventListener('click', closeCityAdd);
+      cityAddModal.addEventListener('click', (e) => {
+        if (e.target === cityAddModal) closeCityAdd();
+      });
+      cityAddModal.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') closeCityAdd();
       });
 
       // 목록 판 접기·펴기 (휴대폰). 접으면 손잡이와 요약 줄만 남는다
@@ -4092,7 +4358,9 @@
           sync = { url, baseHash: res.hash, syncedRows: '', lastSyncAt: 0, sheetUrl: res.sheetUrl || '' };
           saveSync();
           const remoteTrips = SheetSync.fromRows(res.data || {}, state);
-          const remoteJson = JSON.stringify(SheetSync.toRows({ trips: remoteTrips }));
+          const remoteMap = SheetSync.mapFromRows(res.data || {});
+          const remoteMapEdits = remoteMap ? (remoteMap.hidden.length || remoteMap.added.length ? remoteMap : null) : (state.mapEdits || null);
+          const remoteJson = JSON.stringify(SheetSync.toRows({ trips: remoteTrips, mapEdits: remoteMapEdits }));
           if (remoteTrips.length === 0) {
             await pushNow(true);
             showToast('연결했어요. 앱의 여행 일정으로 시트를 채웠습니다.');

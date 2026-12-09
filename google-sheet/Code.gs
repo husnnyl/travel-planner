@@ -10,13 +10,16 @@
  */
 
 const TABS = ['여행', '항공편', '숙소', '일정', '맛집'];
+// 앱의 [내 여행기록] 지도에서 직접 추가·삭제한 도시. 처음 쓸 때 만들어진다.
+const MAP_TAB = '지도';
 
 const DEFAULT_HEADERS = {
   '여행': ['여행ID', '여행 제목', '설명', '시작일', '종료일', '지도 중심 위도', '지도 중심 경도', '대표 이미지'],
   '항공편': ['여행ID', '구분', '날짜', '출발 시각', '출발지', '도착 시각', '도착지', '항공편', '메모'],
   '숙소': ['여행ID', '숙소 이름', '체크인', '체크아웃', '주소', '위도', '경도', '구글지도 링크', '메모'],
   '일정': ['여행ID', 'Day', '순서', '시간', '장소 이름', '카테고리', '메모', '위도', '경도', '구글지도 링크'],
-  '맛집': ['여행ID', 'Day', '식당 이름', '평점', '식사', '영업시간', '메모', '위도', '경도', '구글지도 링크']
+  '맛집': ['여행ID', 'Day', '식당 이름', '평점', '식사', '영업시간', '메모', '위도', '경도', '구글지도 링크'],
+  '지도': ['구분', '도시', '나라', '나라 코드', '위도', '경도']
 };
 
 const CATEGORY_OPTIONS = ['관광명소', '음식점·카페', '쇼핑·숙소', '공항·교통', '나만의 장소'];
@@ -32,6 +35,7 @@ const GUIDE_LINES = [
   ['', '카테고리: 관광명소, 음식점·카페, 쇼핑·숙소, 공항·교통, 나만의 장소 (핀 색이 달라집니다).'],
   ['', '위도·경도는 비워 두어도 됩니다. 앱이 장소 이름(숙소는 주소)으로 위치를 찾아 채웁니다. 못 찾은 곳은 앱에서 그 장소를 수정해 검색해 주세요.'],
   ['맛집', '동선에 넣지 않고 주변 후보로만 표시할 식당입니다. 앱에서 [동선 포함]을 누르면 일정 탭으로 옮겨집니다.'],
+  ['지도', '앱의 [내 여행기록] 지도에서 직접 추가(구분: 추가)하거나 지운(구분: 삭제) 도시입니다. 여행 일정과는 따로라 여기를 고쳐도 일정은 바뀌지 않습니다.'],
   [''],
   ['참고', '열 순서는 바꿔도 되고, 메모용 열을 새로 추가해도 앱이 그대로 보존합니다. 열 이름(1행)만 바꾸지 마세요.'],
   ['', '앱에서 고친 내용은 몇 초 안에 이 시트에 저장되고, 시트에서 고친 내용은 앱을 다시 열거나 [시트에서 새로고침]을 누르면 반영됩니다.']
@@ -73,7 +77,7 @@ function doPost(e) {
       return respond_({ ok: false, conflict: true, hash: current.hash });
     }
     const ss = SpreadsheetApp.getActiveSpreadsheet();
-    TABS.forEach(function (name) {
+    TABS.concat([MAP_TAB]).forEach(function (name) {
       if (Array.isArray(body.data[name])) writeTab_(ss, name, body.data[name]);
     });
     ensureGuide_(ss);
@@ -148,8 +152,12 @@ function readAll_() {
   TABS.forEach(function (name) {
     data[name] = readTab_(ss.getSheetByName(name));
   });
+  // 지도 탭은 내용이 있을 때만 해시에 넣는다 (지도 탭이 없던 때와 해시가 같아야 기기마다 충돌이 나지 않는다)
+  const mapRows = readTab_(ss.getSheetByName(MAP_TAB));
+  if (mapRows.length) data[MAP_TAB] = mapRows;
   const json = JSON.stringify(data);
   const digest = Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, json, Utilities.Charset.UTF_8);
+  data[MAP_TAB] = mapRows;
   return {
     ok: true,
     data: data,
@@ -184,6 +192,7 @@ function readTab_(sheet) {
 
 function writeTab_(ss, name, rows) {
   let sheet = ss.getSheetByName(name);
+  if (!sheet && name === MAP_TAB && !rows.length) return;   // 지도에서 고친 도시가 없으면 탭을 만들지 않는다
   const created = !sheet;
   if (created) sheet = ss.insertSheet(name, ss.getSheets().length);
 
@@ -239,6 +248,13 @@ function formatTab_(sheet, name, headers) {
     const c = headers.indexOf(h);
     if (c !== -1) sheet.getRange(2, c + 1, 999, 1).setNumberFormat('@');
   });
+  if (name === MAP_TAB) {
+    const c = headers.indexOf('구분');
+    if (c !== -1) {
+      sheet.getRange(2, c + 1, 999, 1).setDataValidation(
+        SpreadsheetApp.newDataValidation().requireValueInList(['추가', '삭제'], true).setAllowInvalid(true).build());
+    }
+  }
   if (name === '일정') {
     const c = headers.indexOf('카테고리');
     if (c !== -1) {

@@ -7,6 +7,8 @@
   else root.SheetSync = api;
 })(typeof self !== 'undefined' ? self : this, function () {
   const TABS = ['여행', '항공편', '숙소', '일정', '맛집'];
+  // 내 여행기록 지도에서 직접 추가·삭제한 도시. 여행 일정과는 따로 (지도 → 일정으로는 연동하지 않는다)
+  const MAP_TAB = '지도';
 
   // [앱 필드, 시트 열 이름]
   const FIELDS = {
@@ -31,6 +33,9 @@
     food: [
       ['name', '식당 이름'], ['rating', '평점'], ['meal', '식사'], ['hours', '영업시간'],
       ['memo', '메모'], ['lat', '위도'], ['lng', '경도'], ['mapUrl', '구글지도 링크']
+    ],
+    mapCity: [
+      ['kind', '구분'], ['name', '도시'], ['country', '나라'], ['cc', '나라 코드'], ['lat', '위도'], ['lng', '경도']
     ]
   };
 
@@ -40,7 +45,8 @@
     '항공편': ['여행ID'].concat(FIELDS.flight.map((f) => f[1])),
     '숙소': ['여행ID'].concat(FIELDS.lodging.map((f) => f[1])),
     '일정': ['여행ID', 'Day', '순서'].concat(FIELDS.route.map((f) => f[1])),
-    '맛집': ['여행ID', 'Day'].concat(FIELDS.food.map((f) => f[1]))
+    '맛집': ['여행ID', 'Day'].concat(FIELDS.food.map((f) => f[1])),
+    [MAP_TAB]: FIELDS.mapCity.map((f) => f[1])
   };
 
   const CATEGORY_LABELS = {
@@ -229,8 +235,26 @@
     return trip;
   }
 
+  // 지도에서 고친 도시: { hidden: [{name, country, cc}], added: [{name, country, cc, lat, lng}] }
+  function normalizeMapEdits(m) {
+    if (!m || typeof m !== 'object') return null;
+    const clean = (list, withCoords) => (Array.isArray(list) ? list : [])
+      .filter((x) => x && str(x.name))
+      .map((x) => {
+        const item = { name: str(x.name), country: str(x.country), cc: str(x.cc).toLowerCase() };
+        if (withCoords) {
+          item.lat = num(x.lat);
+          item.lng = num(x.lng);
+        }
+        if (x.extra && typeof x.extra === 'object') item.extra = x.extra;
+        return item;
+      });
+    return { hidden: clean(m.hidden, false), added: clean(m.added, true) };
+  }
+
   function normalizeState(state) {
     if (state && Array.isArray(state.trips)) state.trips.forEach(normalizeTrip);
+    if (state && 'mapEdits' in state) state.mapEdits = normalizeMapEdits(state.mapEdits);
     return state;
   }
 
@@ -287,6 +311,12 @@
         });
       });
     });
+    // 지도에서 고친 도시가 있을 때만 '지도' 탭을 보낸다 (없으면 시트에 탭을 만들지 않게)
+    if (state.mapEdits) {
+      const m = state.mapEdits;
+      out[MAP_TAB] = (m.hidden || []).map((h) => withExtra(pick(Object.assign({}, h, { kind: '삭제', lat: '', lng: '' }), FIELDS.mapCity), h))
+        .concat((m.added || []).map((a) => withExtra(pick(Object.assign({}, a, { kind: '추가' }), FIELDS.mapCity), a)));
+    }
     return out;
   }
 
@@ -309,6 +339,27 @@
       extra[k] = row[k];
     });
     return Object.keys(extra).length ? extra : undefined;
+  }
+
+  // '지도' 탭 → { hidden, added }. 응답에 탭 자체가 없으면(지도 탭을 모르는 옛 스크립트) null
+  function mapFromRows(data) {
+    if (!data || !Array.isArray(data[MAP_TAB])) return null;
+    const hidden = [];
+    const added = [];
+    data[MAP_TAB].forEach((row) => {
+      const { obj, known } = read(row, FIELDS.mapCity, ['lat', 'lng']);
+      if (!obj.name) return;
+      const item = { name: obj.name, country: obj.country, cc: obj.cc.toLowerCase() };
+      const isHidden = /삭제|숨김|hidden|delete/i.test(obj.kind);
+      if (!isHidden) {
+        item.lat = obj.lat;
+        item.lng = obj.lng;
+      }
+      const extra = extraOf(row, known);
+      if (extra) item.extra = extra;
+      (isHidden ? hidden : added).push(item);
+    });
+    return { hidden, added };
   }
 
   function fromRows(data, prevState) {
@@ -483,9 +534,9 @@
   }
 
   return {
-    TABS, HEADERS, FIELDS, CATEGORY_LABELS,
+    TABS, MAP_TAB, HEADERS, FIELDS, CATEGORY_LABELS,
     located, decodePlusCode, coordsFromMapUrl, remoteGeocode, dayLabel, tripDayCount, categoryKey, foodSummary, splitFoodSummary,
-    normalizeTrip, normalizeState, toRows, fromRows,
+    normalizeTrip, normalizeState, normalizeMapEdits, toRows, fromRows, mapFromRows,
     isValidUrl, remoteRead, remoteWrite
   };
 });
