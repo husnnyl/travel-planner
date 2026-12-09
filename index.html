@@ -3089,13 +3089,15 @@
       // 여행 동선의 장소(좌표 있는 것)를 모두 지도에 찍는다. 넓게 보면 도시마다 핀 하나, 확대하면 장소 하나하나.
       // 도시: 8km 안쪽 장소끼리 묶고, 묶음 가운데 좌표로 오픈스트리트맵(Nominatim)에 도시 이름을 한글로 물어
       // 이름이 같은 묶음(넓은 도시)은 한 도시로 합친다. 이름은 이 기기에 기억해 둔다.
+      // 공항은 도시를 따로 만들지 않는다: 같은 여행의 다른 장소 가까이면 그 도시에 넣고, 아니면 환승만 한 곳이라 뺀다.
       const travelMapView = document.getElementById('travelMapView');
       const travelMapEl = document.getElementById('travelMap');
       const travelMapList = document.getElementById('travelMapList');
       const travelMapSummary = document.getElementById('travelMapSummary');
-      const CITY_CACHE_KEY = 'trip_planner_city_names_v2';
+      const CITY_CACHE_KEY = 'trip_planner_city_names_v3';
       const CITY_RADIUS_M = 8000;
-      const SATELLITE_M = 40000;    // 여행의 중심 도시에서 이 거리 안의 작은 마을은 그 도시로 친다
+      const SATELLITE_M = 60000;    // 여행의 중심 도시에서 이 거리 안의 작은 마을·이름 모를 곳은 그 도시로 친다
+      const AIRPORT_M = 50000;      // 공항은 같은 여행의 다른 장소가 이 거리 안에 있을 때만 지도에 넣는다
       const CITY_LABEL_ZOOM = 6;    // 이 배율부터 도시 이름이 보인다(더 넓게 보면 핀만)
       const PLACE_ZOOM = 10;        // 이 배율부터 도시 핀 대신 장소 하나하나
       const PLACE_LABEL_ZOOM = 14;  // 이 배율부터 장소 이름도 늘 보인다
@@ -3119,15 +3121,28 @@
       const cityKey = (c) => `${c.lat.toFixed(2)},${c.lng.toFixed(2)}`;
       const flagOf = (cc) => (/^[a-z]{2}$/i.test(cc || '') ? cc.toUpperCase().replace(/./g, (ch) => String.fromCodePoint(127397 + ch.charCodeAt(0))) : '');
       const hasHangul = (v) => /[가-힣]/.test(v || '');
+      // 공항: '공항·교통' 분류이면서 이름에 공항이 들어간 곳 (공항 호텔은 숙소 분류라 해당 없음)
+      const AIRPORT_RE = /공항|airport|aeropuerto|aéroport|aeroporto|flughafen|havaliman|空港|機場|机场/i;
+      const isAirport = (p) => p.category === 'transport' && AIRPORT_RE.test(p.name || '');
+      // 한 도시가 여러 이름으로 나오는 곳을 묶는다 (기억해 둔 이름에도 적용)
+      function aliasCity(info) {
+        if (info && info.cc === 'gb' && /런던|웨스트민스터/.test(info.name || '')) return { ...info, name: '런던', kind: 'city' }; // 그레이터런던·시티오브웨스트민스터
+        return info;
+      }
 
-      // 오픈스트리트맵 주소 → 한국어 도시 이름.
-      // 도시·마을 이름이 한국어로 없으면(예: 몰디브 리조트 섬, 환초) 나라 이름으로 대신한다.
+      // 오픈스트리트맵 주소 → 도시 이름. kind: city·town(한국어 이름), other(현지 이름), country(나라 이름뿐)
+      // 한국어 도시·마을 이름이 없으면 현지 이름(영어 등)을, 그것도 없으면(예: 몰디브 리조트 섬) 나라 이름을 쓴다.
       function cityFromAddress(a) {
         const country = a.country || '';
         const cc = (a.country_code || '').toLowerCase();
         let name = '';
         let kind = 'country';
-        if (hasHangul(a.city)) { name = a.city; kind = 'city'; }
+        if (cc === 'ae' && /토후국$/.test(a.state || '')) {
+          // 아랍에미리트는 city 칸에 동네 이름이 나와서 토후국 이름으로 (아부다비 토후국 → 아부다비)
+          name = a.state.replace(/\s*토후국$/, '');
+          kind = 'city';
+        }
+        else if (hasHangul(a.city)) { name = a.city; kind = 'city'; }
         else if (hasHangul(a.town)) { name = a.town; kind = 'town'; }
         else if (hasHangul(a.village)) { name = a.village; kind = 'town'; }
         if (name) {
@@ -3135,22 +3150,49 @@
           if (cc === 'jp' && /구$/.test(name)) { name = '도쿄'; kind = 'city'; }  // 도쿄 23구는 구마다 도시로 나온다
           if (cc === 'jp' && name.length > 3) name = name.replace(/(마치|무라)$/, ''); // 하코네마치 → 하코네
         } else {
-          name = country;
+          name = a.city || a.town || a.village || a.municipality || a.county || '';
+          if (name) kind = 'other';
+          else name = country;
         }
-        return { name, country, cc, kind };
+        return aliasCity({ name, country, cc, kind });
+      }
+
+      // 한 자리의 도시 이름을 묻는다. 오픈스트리트맵에 한국어 이름이 없는 도시는 위키데이터의 한국어 이름으로
+      // (예: Niagara Falls → 나이아가라폴스). 연결 문제·요청 제한이면 예외를 던진다.
+      async function lookupCity(lat, lng) {
+        const res = await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=10&accept-language=ko,en&extratags=1&lat=${lat.toFixed(4)}&lon=${lng.toFixed(4)}`);
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const data = (await res.json()) || {};
+        const info = cityFromAddress(data.address || {});
+        const qid = (data.extratags && data.extratags.wikidata) || '';
+        if ((info.kind === 'other' || info.kind === 'country') && /^(city|town|village)$/.test(data.addresstype || '') && /^Q\d+$/.test(qid)) {
+          const wres = await fetch(`https://www.wikidata.org/w/api.php?action=wbgetentities&ids=${qid}&props=labels&languages=ko&format=json&origin=*`);
+          if (!wres.ok) throw new Error('HTTP ' + wres.status);
+          const wd = (await wres.json()) || {};
+          const label = ((((wd.entities || {})[qid] || {}).labels || {}).ko || {}).value || '';
+          if (hasHangul(label)) {
+            return aliasCity({ ...info, name: label.replace(/\s*\(.*\)\s*$/, ''), kind: data.addresstype === 'city' ? 'city' : 'town' });
+          }
+        }
+        return info;
       }
 
       function buildTravelCities() {
         const today = parseYMD(localDateStr(new Date()));
         const cache = loadCityCache();
 
-        // 1) 가까운 장소끼리 묶기
+        // 1) 가까운 장소끼리 묶기 (공항은 따로 모았다가 2-2에서)
         const groups = [];
+        const airports = [];
         state.trips.forEach((trip) => {
           (trip.days || []).forEach((day) => {
             const date = dayDateOf(trip, day);
             (day.places || []).forEach((p) => {
               if (p.excludeFromRoute || !SheetSync.located(p)) return;
+              if (isAirport(p)) {
+                airports.push({ place: p, trip, day, date, airport: true });
+                return;
+              }
               let g = groups.find((x) => haversineMeters(x.lat, x.lng, p.lat, p.lng) < CITY_RADIUS_M);
               if (!g) {
                 g = { lat: p.lat, lng: p.lng, sumLat: 0, sumLng: 0, stops: [] };
@@ -3169,7 +3211,7 @@
         const cities = [];
         groups.forEach((g) => {
           const key = cityKey(g);
-          const named = cache[key];
+          const named = aliasCity(cache[key]);
           const same = named && named.name && cities.find((c) => c.name === named.name && c.cc === named.cc);
           if (same) {
             same.stops.push(...g.stops);
@@ -3177,6 +3219,7 @@
           }
           cities.push({
             key, lat: g.lat, lng: g.lng,
+            lookLat: g.lat, lookLng: g.lng,
             name: named ? named.name : '',
             failed: !!(named && !named.name),
             country: named ? named.country : '',
@@ -3186,8 +3229,8 @@
           });
         });
 
-        // 2-1) 작은 마을(루강진·장화시 같은 town)이나 나라 이름만 아는 곳은, 같은 여행에서 장소가 가장 많은
-        //      '도시'가 40km 안이면 그 도시로 친다 (예: 타이중 여행 중 들른 루강 → 타이중시)
+        // 2-1) 작은 마을(루강진·장화시 같은 town)이나 현지 이름·나라 이름만 아는 곳은, 같은 여행에서 장소가 가장 많은
+        //      '도시'가 60km 안이면 그 도시로 친다 (예: 타이중 여행 중 들른 루강 → 타이중시, 테오티우아칸 → 멕시코시티)
         const centerOf = (c) => ({
           lat: c.stops.reduce((sum, s) => sum + s.place.lat, 0) / c.stops.length,
           lng: c.stops.reduce((sum, s) => sum + s.place.lng, 0) / c.stops.length
@@ -3213,6 +3256,19 @@
           });
         });
         for (let i = cities.length - 1; i >= 0; i--) if (!cities[i].stops.length) cities.splice(i, 1);
+
+        // 2-2) 공항은 같은 여행에서 가장 가까운 장소의 도시에 넣는다.
+        //      50km 안에 그 여행의 다른 장소가 없으면 환승만 한 공항이라 지도에서 뺀다 (예: 멕시코 가는 길의 LA 공항)
+        airports.forEach((a) => {
+          let best = null;
+          let bestD = AIRPORT_M;
+          cities.forEach((c) => c.stops.forEach((s) => {
+            if (s.airport || s.trip.id !== a.trip.id) return;
+            const d = haversineMeters(s.place.lat, s.place.lng, a.place.lat, a.place.lng);
+            if (d < bestD) { best = c; bestD = d; }
+          }));
+          if (best) best.stops.push(a);
+        });
 
         // 3) 도시마다 여행별 방문 기간. 한 도시에만 머문 여행은 여행 전체 기간으로
         const citiesPerTrip = {};
@@ -3347,19 +3403,29 @@
           for (;;) {
             const c = buildTravelCities().find((x) => !x.name && !x.failed);
             if (!c || !navigator.onLine) break;
-            let data;
+            // 묶음 가운데에서 한국어 도시 이름이 안 나오면 장소 몇 곳의 자리에서도 물어본다
+            // (예: 데스틴 해변 두 곳의 가운데는 시 경계 밖 → 장소 자리로 물으면 데스틴)
+            const spots = [{ lat: c.lookLat, lng: c.lookLng }];
+            c.stops.forEach((s) => {
+              if (spots.length >= 4 || s.airport) return;
+              if (spots.some((x) => haversineMeters(x.lat, x.lng, s.place.lat, s.place.lng) < 300)) return;
+              spots.push({ lat: s.place.lat, lng: s.place.lng });
+            });
+            let info = null;
             try {
-              const res = await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=10&accept-language=ko&lat=${c.lat.toFixed(4)}&lon=${c.lng.toFixed(4)}`);
-              if (!res.ok) throw new Error('HTTP ' + res.status);
-              data = await res.json();
+              for (let i = 0; i < spots.length; i++) {
+                if (i) await new Promise((r) => setTimeout(r, 1100));
+                const got = await lookupCity(spots[i].lat, spots[i].lng);
+                if (!info || (info.kind === 'country' && got.kind === 'other') || !info.name) info = got;
+                if (got.kind === 'city' || got.kind === 'town') { info = got; break; }
+              }
             } catch (err) {
               // 연결 문제·요청 제한은 기억하지 않고 멈춘다 → 다음에 지도를 열 때 다시 묻는다
               break;
             }
             const cache = loadCityCache();
-            const info = cityFromAddress((data && data.address) || {});
             // 답은 왔는데 이름이 없는 곳(바다 위 등)만 '못 찾음'으로 기억한다 (하루 뒤 다시)
-            cache[c.key] = info.name ? info : { name: '', country: '', cc: '', failedAt: Date.now() };
+            cache[c.key] = info && info.name ? info : { name: '', country: '', cc: '', failedAt: Date.now() };
             saveCityCache(cache);
             if (travelMapOpen()) renderTravelMap(false);
             await new Promise((r) => setTimeout(r, 1100));
@@ -3496,10 +3562,21 @@
       });
 
       // 실패해 둔 도시 이름은 하루 지나면 다시 물어본다. 옛 형식으로 기억해 둔 이름은 버리고 새로 묻는다.
+      // (v2에서는 한국어 도시·마을 이름만 옮겨 온다 — 나라 이름뿐이던 곳은 새 방식으로 다시 묻는다)
       (() => {
-        try { localStorage.removeItem('trip_planner_city_names'); } catch (err) { /* ignore */ }
         const cache = loadCityCache();
         let changed = false;
+        try {
+          const old = JSON.parse(localStorage.getItem('trip_planner_city_names_v2') || 'null');
+          if (old && typeof old === 'object') {
+            Object.keys(old).forEach((k) => {
+              const v = old[k];
+              if (!cache[k] && v && v.name && (v.kind === 'city' || v.kind === 'town')) { cache[k] = v; changed = true; }
+            });
+          }
+          localStorage.removeItem('trip_planner_city_names_v2');
+          localStorage.removeItem('trip_planner_city_names');
+        } catch (err) { /* ignore */ }
         Object.keys(cache).forEach((k) => {
           if (cache[k].failedAt && Date.now() - cache[k].failedAt > 24 * 60 * 60 * 1000) { delete cache[k]; changed = true; }
         });
