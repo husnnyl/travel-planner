@@ -178,6 +178,26 @@
     .leaflet-tooltip.travel-tip::before {
       display: none;
     }
+    /* 내 여행기록 목록: 휴대폰에서는 아래에서 끌어 접는 판 */
+    .travel-sheet {
+      height: var(--sheet-h, 42%);
+    }
+    .travel-sheet.sheet-animate {
+      transition: height 0.22s ease;
+    }
+    .travel-sheet-handle {
+      touch-action: none;
+      -webkit-user-select: none;
+      user-select: none;
+    }
+    @media (min-width: 768px) {
+      .travel-sheet {
+        height: auto;
+      }
+      .travel-sheet-handle {
+        touch-action: auto;
+      }
+    }
     /* 도시 이름은 중간 배율부터, 장소 이름은 많이 확대했을 때만 */
     .leaflet-tooltip.travel-city-tip {
       display: none;
@@ -626,9 +646,15 @@
     </div>
     <div class="flex-1 min-h-0 flex flex-col md:flex-row-reverse">
       <div id="travelMap" class="relative z-0 flex-1 min-h-0 bg-slate-100"></div>
-      <div class="flex-none h-[42%] md:h-auto md:w-[360px] border-t md:border-t-0 md:border-r border-slate-200 overflow-y-auto">
-        <p id="travelMapSummary" class="px-4 pt-3 pb-1 text-xs text-slate-500"></p>
-        <div id="travelMapList" class="px-2 pb-[max(1rem,env(safe-area-inset-bottom))]"></div>
+      <!-- 휴대폰: 손잡이를 끌어 내리면 목록이 접혀 요약 줄만 남고, 올리거나 누르면 다시 펴진다 -->
+      <div id="travelSheet" class="travel-sheet flex-none md:w-[360px] flex flex-col bg-white border-t md:border-t-0 md:border-r border-slate-200 shadow-[0_-4px_12px_rgba(15,23,42,0.08)] md:shadow-none">
+        <div id="travelSheetHandle" class="travel-sheet-handle flex-none cursor-row-resize md:cursor-auto" role="button" tabindex="0" aria-expanded="true" aria-label="목록 숨기기" title="끌어 내리면 목록 숨기기">
+          <div class="md:hidden flex justify-center pt-2"><span class="w-10 h-1.5 rounded-full bg-slate-300"></span></div>
+          <p id="travelMapSummary" class="px-4 pt-1.5 md:pt-3 pb-2 text-xs text-slate-500"></p>
+        </div>
+        <div class="flex-1 min-h-0 overflow-y-auto">
+          <div id="travelMapList" class="px-2 pb-[max(1rem,env(safe-area-inset-bottom))]"></div>
+        </div>
       </div>
     </div>
   </div>
@@ -3321,17 +3347,19 @@
           for (;;) {
             const c = buildTravelCities().find((x) => !x.name && !x.failed);
             if (!c || !navigator.onLine) break;
-            const cache = loadCityCache();
+            let data;
             try {
               const res = await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=10&accept-language=ko&lat=${c.lat.toFixed(4)}&lon=${c.lng.toFixed(4)}`);
-              const data = res.ok ? await res.json() : null;
-              const a = (data && data.address) || {};
-              const info = cityFromAddress(a);
-              if (!info.name) throw new Error('no name');
-              cache[c.key] = info;
+              if (!res.ok) throw new Error('HTTP ' + res.status);
+              data = await res.json();
             } catch (err) {
-              cache[c.key] = { name: '', country: '', cc: '', failedAt: Date.now() };
+              // 연결 문제·요청 제한은 기억하지 않고 멈춘다 → 다음에 지도를 열 때 다시 묻는다
+              break;
             }
+            const cache = loadCityCache();
+            const info = cityFromAddress((data && data.address) || {});
+            // 답은 왔는데 이름이 없는 곳(바다 위 등)만 '못 찾음'으로 기억한다 (하루 뒤 다시)
+            cache[c.key] = info.name ? info : { name: '', country: '', cc: '', failedAt: Date.now() };
             saveCityCache(cache);
             if (travelMapOpen()) renderTravelMap(false);
             await new Promise((r) => setTimeout(r, 1100));
@@ -3393,6 +3421,74 @@
         const c = btn && travelCities[Number(btn.dataset.city)];
         if (c) zoomToCity(c);
       });
+
+      // 목록 판 접기·펴기 (휴대폰). 접으면 손잡이와 요약 줄만 남는다
+      const travelSheet = document.getElementById('travelSheet');
+      const travelSheetHandle = document.getElementById('travelSheetHandle');
+      const SHEET_OPEN = 0.42;
+      const isPhoneLayout = () => window.matchMedia('(max-width: 767px)').matches;
+      const sheetMinPx = () => travelSheetHandle.offsetHeight;
+      const sheetMaxPx = () => travelSheet.parentElement.clientHeight * SHEET_OPEN;
+      let sheetCollapsed = false;
+      let sheetDrag = null;
+      let sheetSuppressClick = false;
+
+      function setSheet(collapsed, animate) {
+        sheetCollapsed = collapsed;
+        travelSheet.classList.toggle('sheet-animate', !!animate);
+        travelSheet.style.setProperty('--sheet-h', collapsed ? `calc(${sheetMinPx()}px + env(safe-area-inset-bottom))` : `${SHEET_OPEN * 100}%`);
+        travelSheetHandle.setAttribute('aria-expanded', String(!collapsed));
+        travelSheetHandle.setAttribute('aria-label', collapsed ? '목록 보기' : '목록 숨기기');
+        travelSheetHandle.title = collapsed ? '끌어 올리거나 누르면 목록 보기' : '끌어 내리면 목록 숨기기';
+      }
+
+      travelSheetHandle.addEventListener('pointerdown', (e) => {
+        if (!isPhoneLayout() || e.button !== 0) return;
+        e.preventDefault();
+        sheetSuppressClick = false;
+        sheetDrag = { id: e.pointerId, y0: e.clientY, h0: travelSheet.offsetHeight, moved: false };
+        try { travelSheetHandle.setPointerCapture(e.pointerId); } catch (err) { /* 캡처가 안 돼도 끌기는 된다 */ }
+      });
+      travelSheetHandle.addEventListener('pointermove', (e) => {
+        const d = sheetDrag;
+        if (!d || e.pointerId !== d.id) return;
+        const dy = e.clientY - d.y0;
+        if (!d.moved && Math.abs(dy) < 6) return;
+        d.moved = true;
+        travelSheet.classList.remove('sheet-animate');
+        travelSheet.style.setProperty('--sheet-h', Math.min(sheetMaxPx(), Math.max(sheetMinPx(), d.h0 - dy)) + 'px');
+      });
+      function endSheetDrag(e) {
+        const d = sheetDrag;
+        if (!d || e.pointerId !== d.id) return;
+        sheetDrag = null;
+        if (!d.moved) return; // 눌러만 본 경우는 click 에서 처리
+        const dy = e.clientY - d.y0;
+        // 아래로 30px 넘게 끌면 접고, 위로 끌면 편다. 조금만 움직였으면 원래대로
+        setSheet(e.type === 'pointercancel' ? sheetCollapsed : dy > 30 ? true : dy < -30 ? false : sheetCollapsed, true);
+        sheetSuppressClick = e.type === 'pointerup';
+      }
+      travelSheetHandle.addEventListener('pointerup', endSheetDrag);
+      travelSheetHandle.addEventListener('pointercancel', endSheetDrag);
+      travelSheetHandle.addEventListener('click', () => {
+        if (!isPhoneLayout()) return;
+        if (sheetSuppressClick) {
+          sheetSuppressClick = false;
+          return;
+        }
+        setSheet(!sheetCollapsed, true);
+      });
+      travelSheetHandle.addEventListener('keydown', (e) => {
+        if (!isPhoneLayout() || (e.key !== 'Enter' && e.key !== ' ')) return;
+        e.preventDefault();
+        setSheet(!sheetCollapsed, true);
+      });
+      // 목록 판 높이가 바뀌면 지도 크기도 맞춘다 (윗부분은 그대로 두고 아래로 넓힘)
+      if ('ResizeObserver' in window) {
+        new ResizeObserver(() => {
+          if (travelMap && travelMapOpen()) travelMap.invalidateSize({ pan: false });
+        }).observe(travelMapEl);
+      }
       document.getElementById('travelMapBtn').addEventListener('click', openTravelMap);
       document.getElementById('travelMapBackBtn').addEventListener('click', () => {
         if (history.state && history.state.tp === 'map') history.back();
